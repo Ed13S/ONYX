@@ -1,0 +1,98 @@
+import { useState } from 'react'
+import { ArrowDown, ArrowUp, Check, ExternalLink, Loader2, Trash2 } from 'lucide-react'
+import type { Provider, ProviderKind, Settings, Usage } from './types'
+import { newProvider, PROVIDER_PRESETS } from './store'
+import { testProvider } from './ai'
+import { Modal } from './ui'
+import { driveConnected, signIn } from './drive'
+
+export const ENV_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || ''
+export const fmt = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n)
+
+export function ProviderCard({ p, onChange, onRemove }: { p: Provider; onChange: (p: Provider) => void; onRemove?: () => void }) {
+  const [state, setState] = useState<{ busy?: boolean; ok?: boolean; msg?: string }>({})
+  const pre = PROVIDER_PRESETS[p.kind]
+  const test = async () => { setState({ busy: true }); const r = await testProvider(p); setState({ ok: r.ok, msg: r.ok ? 'Connected' : r.message }) }
+  return (
+    <div className={'prov ' + (p.enabled ? '' : 'off')}>
+      <div className="prov-head">
+        <b>{p.name}</b><small>{pre.hint}</small>
+        <label className="switch"><input type="checkbox" checked={p.enabled} onChange={e => onChange({ ...p, enabled: e.target.checked })} /><span /></label>
+        {onRemove && <button className="icon" title="Remove" onClick={onRemove}><Trash2 size={15} /></button>}
+      </div>
+      {p.kind === 'custom' && <label className="field"><span>Name</span><input value={p.name} onChange={e => onChange({ ...p, name: e.target.value })} /></label>}
+      <label className="field"><span>API key {pre.keyUrl && <a href={pre.keyUrl} target="_blank" rel="noreferrer">Get a key <ExternalLink size={11} /></a>}</span>
+        <input type="password" autoComplete="off" placeholder={p.kind === 'custom' ? 'Optional' : 'Paste your key'} value={p.apiKey} onChange={e => { onChange({ ...p, apiKey: e.target.value.trim() }); setState({}) }} /></label>
+      <div className="two">
+        <label className="field"><span>Model</span><input value={p.model} placeholder="model id" onChange={e => onChange({ ...p, model: e.target.value.trim() })} /></label>
+        {p.kind === 'custom' && <label className="field"><span>Base URL</span><input value={p.baseUrl} onChange={e => onChange({ ...p, baseUrl: e.target.value.trim() })} /></label>}
+      </div>
+      <div className="prov-foot">
+        <button className="btn" onClick={test} disabled={state.busy || (!p.apiKey && p.kind !== 'custom')}>{state.busy ? <Loader2 size={14} className="spin" /> : null} Test connection</button>
+        {state.msg && <span className={state.ok ? 'ok' : 'bad'}>{state.ok && <Check size={14} />} {state.msg}</span>}
+      </div>
+    </div>
+  )
+}
+
+export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod }: {
+  s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void
+}) {
+  const [tab, setTab] = useState<'sync' | 'ai' | 'usage' | 'keys'>('ai')
+  const [add, setAdd] = useState<ProviderKind>('openai')
+  const clientId = ENV_CLIENT_ID || s.googleClientId
+  const order = [...(s.chain.length ? s.chain : s.providers.map(p => p.id))]
+  s.providers.forEach(p => { if (!order.includes(p.id)) order.push(p.id) })
+  const setP = (p: Provider) => onChange({ ...s, providers: s.providers.map(x => x.id === p.id ? p : x) })
+  const moveChain = (id: string, d: number) => { const i = order.indexOf(id), j = i + d; if (j < 0 || j >= order.length) return; const n = [...order];[n[i], n[j]] = [n[j], n[i]]; onChange({ ...s, chain: n }) }
+  const U = ({ u, title, extra }: { u: Usage; title: string; extra?: React.ReactNode }) => (
+    <div className="usage"><h4>{title}</h4>
+      <div className="stats"><div><b>{u.requests}</b><small>requests</small></div><div><b>{fmt(u.input)}</b><small>input tokens</small></div><div><b>{fmt(u.output)}</b><small>output tokens</small></div></div>{extra}</div>
+  )
+  return (
+    <Modal title="Settings" onClose={onClose} wide>
+      <div className="tabs-h">
+        {([['ai', 'AI'], ['sync', 'Storage & sync'], ['usage', 'Usage'], ['keys', 'Shortcuts']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+      </div>
+      <div className="modal-scroll">
+        {tab === 'ai' && <>
+          <p className="muted">Add a key for any provider. ONYX tries them in the order below and automatically moves to the next if one fails or runs out of quota.</p>
+          {s.providers.map(p => <ProviderCard key={p.id} p={p} onChange={setP} onRemove={s.providers.length > 1 ? () => onChange({ ...s, providers: s.providers.filter(x => x.id !== p.id), chain: s.chain.filter(x => x !== p.id) }) : undefined} />)}
+          <div className="add-prov">
+            <select value={add} onChange={e => setAdd(e.target.value as ProviderKind)}>{Object.entries(PROVIDER_PRESETS).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select>
+            <button className="btn" onClick={() => onChange({ ...s, providers: [...s.providers, newProvider(add)] })}>Add provider</button>
+          </div>
+          <h4>Fallback order</h4>
+          <div className="chain">{order.map(id => { const p = s.providers.find(x => x.id === id); if (!p) return null; return (
+            <div key={id} className="chain-row"><span>{p.name}</span><small>{p.model}</small><button className="icon" onClick={() => moveChain(id, -1)}><ArrowUp size={14} /></button><button className="icon" onClick={() => moveChain(id, 1)}><ArrowDown size={14} /></button></div>) })}</div>
+          <label className="check"><input type="checkbox" checked={s.autoSelect} onChange={e => onChange({ ...s, autoSelect: e.target.checked })} /> Choose the model automatically</label>
+          <label className="check"><input type="checkbox" checked={s.freeOnly} onChange={e => onChange({ ...s, freeOnly: e.target.checked })} /> Completely free experience only</label>
+        </>}
+        {tab === 'sync' && <>
+          <div className="row-between"><div><b>Storage</b><p className="muted">{s.syncMode === 'drive' ? 'Local copy + Google Drive' : 'This device only'}</p></div><button className="btn" onClick={onSetup}>Run setup again</button></div>
+          <div className="seg">
+            <button className={s.syncMode === 'local' ? 'on' : ''} onClick={() => onChange({ ...s, syncMode: 'local' })}>This device</button>
+            <button className={s.syncMode === 'drive' ? 'on' : ''} onClick={() => onChange({ ...s, syncMode: 'drive' })}>Google Drive</button>
+          </div>
+          {s.syncMode === 'drive' && <>
+            {!ENV_CLIENT_ID && <label className="field"><span>Google OAuth Client ID</span><input value={s.googleClientId} placeholder="123…apps.googleusercontent.com" onChange={e => onChange({ ...s, googleClientId: e.target.value.trim() })} /></label>}
+            <label className="field"><span>Drive folder</span><input value={s.driveFolder} onChange={e => onChange({ ...s, driveFolder: e.target.value })} /></label>
+            <div className="row-between"><span className="muted">Status: {status}</span>
+              <button className="btn" disabled={!clientId} onClick={async () => { try { await signIn(clientId); onSync() } catch { /* cancelled */ } }}>{driveConnected() ? 'Sync now' : 'Sign in with Google'}</button></div>
+            <label className="field"><span>Auto-sync</span>
+              <select value={s.syncInterval} onChange={e => onChange({ ...s, syncInterval: +e.target.value })}>
+                <option value={15}>Every 15 seconds</option><option value={30}>Every 30 seconds</option><option value={60}>Every minute</option><option value={300}>Every 5 minutes</option><option value={0}>Manual only</option></select></label>
+            <label className="field"><span>If a note changed in two places</span>
+              <select value={s.conflict} onChange={e => onChange({ ...s, conflict: e.target.value as 'latest' | 'diff' })}>
+                <option value="latest">Keep the latest edit (older version saved to history)</option><option value="diff">Show me both and let me choose</option></select></label>
+          </>}
+        </>}
+        {tab === 'usage' && <>
+          <U u={s.usagePeriod} title="Current period" extra={<div className="row-between"><label className="field inline"><span>Warn after</span><input type="number" min={0} value={s.usageWarn} onChange={e => onChange({ ...s, usageWarn: +e.target.value })} /><span>requests</span></label><button className="btn" onClick={onResetPeriod}>Reset period</button></div>} />
+          <U u={s.usageLifetime} title="Lifetime" />
+        </>}
+        {tab === 'keys' && <div className="keys">{[['⌘/Ctrl + K', 'Command palette'], ['⌘/Ctrl + P', 'Quick switcher'], ['/', 'Insert a block (on an empty line)'], ['# ␣  ## ␣  - ␣  [] ␣  > ␣', 'Heading, subheading, bullet, to-do, callout'], ['Tab / Enter (map)', 'New branch / sibling'], ['Double-click (map)', 'Rename a node or add one'], ['Right-click', 'Menu for blocks, notes and the map']].map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+      </div>
+    </Modal>
+  )
+}

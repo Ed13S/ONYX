@@ -1,0 +1,134 @@
+import type { Block, BlockType, MindMap, Note, Provider, ProviderKind, Settings, Vault } from './types'
+
+export const uid = (p = 'id') => p + '-' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3)
+export const block = (type: BlockType, text = '', extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, text, ...extra })
+
+export const PROVIDER_PRESETS: Record<ProviderKind, { name: string; baseUrl: string; model: string; keyUrl: string; hint: string }> = {
+  openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/free', keyUrl: 'https://openrouter.ai/keys', hint: 'Free models available' },
+  gemini: { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey', hint: 'Free tier available' },
+  openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys', hint: 'ChatGPT models' },
+  anthropic: { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys', hint: 'Claude models' },
+  custom: { name: 'Custom (OpenAI-compatible)', baseUrl: 'http://localhost:11434/v1', model: '', keyUrl: '', hint: 'Ollama, LM Studio, Groq…' },
+}
+
+export const newProvider = (kind: ProviderKind): Provider => {
+  const p = PROVIDER_PRESETS[kind]
+  return { id: uid('p'), kind, name: p.name, apiKey: '', baseUrl: p.baseUrl, model: p.model, enabled: true }
+}
+
+const zero = () => ({ input: 0, output: 0, requests: 0, cost: 0 })
+export const defaultSettings = (): Settings => ({
+  providers: [newProvider('openrouter'), newProvider('gemini')],
+  chain: [], autoSelect: true, freeOnly: false,
+  syncMode: 'local', syncInterval: 30, conflict: 'latest',
+  googleClientId: '', driveFolder: 'ONYX',
+  usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0,
+})
+
+const K = { vault: 'onyx.vault.v2', settings: 'onyx.settings.v2', history: 'onyx.history.v2', setup: 'onyx.setup.v2' }
+
+export function welcomeVault(): Vault {
+  const now = Date.now()
+  const welcome: Note = {
+    id: 'welcome', title: 'Start here', parentId: null, tags: ['guide'], createdAt: now, updatedAt: now, cards: [],
+    blocks: [
+      block('h1', 'Welcome to ONYX'),
+      block('p', 'Everything here is a block. Click anywhere and type. Press / on an empty line to add equations, dropdowns, links, files or a mind map.'),
+      block('callout', 'Right-click any block for options. Press ⌘K (Ctrl+K on Windows) to search or run any action.'),
+      block('h2', 'Try an equation'),
+      block('equation', '', { latex: 'x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}' }),
+      block('p', 'Click the equation, then pick fractions, powers, roots and symbols from the bar above it. No code needed.'),
+      block('h2', 'Try a dropdown'),
+      block('toggle', 'What is Ohm’s law? (click to reveal)', { body: 'V = I × R. Voltage equals current multiplied by resistance.', open: false }),
+      block('h2', 'Link notes together'),
+      block('link', 'Diodes', { ref: 'diodes' }),
+      block('p', 'Open the Mind map tab above to see this note as a map. Drag the nodes, drag the dot on a line to bend it, and click “Open page” on any node to create its note.'),
+    ],
+  }
+  const diodes: Note = {
+    id: 'diodes', title: 'Diodes', parentId: 'welcome', tags: [], createdAt: now, updatedAt: now, cards: [],
+    blocks: [block('h1', 'Diodes'), block('p', 'A diode lets current flow mainly in one direction.')],
+  }
+  return { notes: [welcome, diodes], maps: [], savedAt: now }
+}
+
+export function loadVault(): Vault {
+  try { const v = JSON.parse(localStorage.getItem(K.vault) || 'null'); if (v?.notes?.length) return v } catch { /* ignore */ }
+  return welcomeVault()
+}
+export function saveVault(v: Vault) {
+  try { localStorage.setItem(K.vault, JSON.stringify(v)) } catch { /* quota */ }
+}
+export function loadSettings(): Settings {
+  try { const s = JSON.parse(localStorage.getItem(K.settings) || 'null'); if (s) return { ...defaultSettings(), ...s } } catch { /* ignore */ }
+  return defaultSettings()
+}
+export function saveSettings(s: Settings) { localStorage.setItem(K.settings, JSON.stringify(s)) }
+export const setupDone = () => localStorage.getItem(K.setup) === '1'
+export const markSetupDone = () => localStorage.setItem(K.setup, '1')
+
+// Silent version history of superseded note versions
+export function pushHistory(n: Note) {
+  try {
+    const h = JSON.parse(localStorage.getItem(K.history) || '{}')
+    const list: Note[] = h[n.id] || []
+    list.unshift(n)
+    h[n.id] = list.slice(0, 15)
+    localStorage.setItem(K.history, JSON.stringify(h))
+  } catch { /* ignore */ }
+}
+export function getHistory(id: string): Note[] {
+  try { return JSON.parse(localStorage.getItem(K.history) || '{}')[id] || [] } catch { return [] }
+}
+
+export function blocksToText(blocks: Block[]): string {
+  return blocks.map(b => {
+    switch (b.type) {
+      case 'h1': return '# ' + b.text
+      case 'h2': return '## ' + b.text
+      case 'bullet': return '- ' + b.text
+      case 'todo': return `- [${b.done ? 'x' : ' '}] ${b.text}`
+      case 'callout': return '> ' + b.text
+      case 'equation': return `$$${b.latex || ''}$$`
+      case 'toggle': return `<details><summary>${b.text}</summary>\n${b.body || ''}\n</details>`
+      case 'link': return `[[${b.text}]]`
+      case 'file': return b.file ? `[${b.file.name}](attachments/${b.file.name})` : ''
+      case 'map': return ''
+      default: return b.text
+    }
+  }).filter(Boolean).join('\n\n')
+}
+export const noteToMarkdown = (n: Note) => `---\nid: ${n.id}\ntitle: ${n.title}\ntags: [${n.tags.join(', ')}]\nupdated: ${new Date(n.updatedAt).toISOString()}\n---\n\n` + blocksToText(n.blocks) + '\n'
+
+export function textToBlocks(src: string): Block[] {
+  const out: Block[] = []
+  for (const raw of src.split(/\n{1,}/)) {
+    const l = raw.trim(); if (!l) continue
+    if (l.startsWith('## ')) out.push(block('h2', l.slice(3)))
+    else if (l.startsWith('# ')) out.push(block('h1', l.slice(2)))
+    else if (/^[-*] \[[ x]\] /.test(l)) out.push(block('todo', l.slice(6), { done: l[3] === 'x' }))
+    else if (/^[-*•] /.test(l)) out.push(block('bullet', l.slice(2)))
+    else if (l.startsWith('> ')) out.push(block('callout', l.slice(2)))
+    else if (/^\$\$.*\$\$$/.test(l)) out.push(block('equation', '', { latex: l.slice(2, -2) }))
+    else out.push(block('p', l))
+  }
+  return out.length ? out : [block('p')]
+}
+
+export function noteText(n: Note) { return blocksToText(n.blocks) }
+
+export function seedMap(note: Note, notes: Note[]): MindMap {
+  const heads = note.blocks.filter(b => b.type === 'h2' && b.text.trim()).map(b => b.text)
+  const links = note.blocks.filter(b => b.type === 'link' && b.ref).map(b => notes.find(n => n.id === b.ref)).filter(Boolean) as Note[]
+  const kids = notes.filter(n => n.parentId === note.id && !links.find(l => l.id === n.id))
+  const nodes = [{ id: 'root', label: note.title, x: 0, y: 0, noteId: note.id }]
+  const edges: MindMap['edges'] = []
+  const items = [...heads.map(h => ({ label: h } as { label: string; noteId?: string })), ...[...links, ...kids].map(n => ({ label: n.title, noteId: n.id }))]
+  items.slice(0, 10).forEach((it, i, arr) => {
+    const a = (i / Math.max(arr.length, 1)) * Math.PI * 2 - Math.PI / 2
+    const id = uid('n')
+    nodes.push({ id, label: it.label, x: Math.cos(a) * 230, y: Math.sin(a) * 170, ...(it.noteId ? { noteId: it.noteId } : {}) } as never)
+    edges.push({ id: uid('e'), from: 'root', to: id, bx: 0, by: 0 })
+  })
+  return { id: uid('m'), title: note.title, nodes, edges, updatedAt: Date.now() }
+}

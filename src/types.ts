@@ -1,0 +1,55 @@
+export type BlockType = 'p' | 'h1' | 'h2' | 'bullet' | 'todo' | 'callout' | 'equation' | 'toggle' | 'link' | 'file' | 'map'
+
+export interface FileMeta { id: string; name: string; mime: string; size: number }
+
+export interface Block {
+  id: string
+  type: BlockType
+  text: string            // paragraph text, toggle title, link label
+  latex?: string          // equation
+  body?: string           // toggle content
+  open?: boolean          // toggle state
+  done?: boolean          // todo state
+  ref?: string            // linked note id
+  file?: FileMeta
+}
+
+export interface Card { id: string; front: string; back: string; box: number; due: number }
+
+export interface Note {
+  id: string
+  title: string
+  parentId: string | null
+  blocks: Block[]
+  tags: string[]
+  createdAt: number
+  updatedAt: number
+  cards: Card[]
+  mapId?: string
+  aiDraft?: boolean
+}
+
+export interface MapNode { id: string; label: string; x: number; y: number; noteId?: string; color?: string }
+export interface MapEdge { id: string; from: string; to: string; bx: number; by: number }
+export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number }
+
+export type ProviderKind = 'openrouter' | 'openai' | 'gemini' | 'anthropic' | 'custom'
+export interface Provider { id: string; kind: ProviderKind; name: string; apiKey: string; baseUrl: string; model: string; enabled: boolean }
+export interface Usage { input: number; output: number; requests: number; cost: number }
+
+export interface Settings {
+  providers: Provider[]
+  chain: string[]
+  autoSelect: boolean
+  freeOnly: boolean
+  syncMode: 'local' | 'drive'
+  syncInterval: number           // seconds, 0 = manual
+  conflict: 'latest' | 'diff'
+  googleClientId: string
+  driveFolder: string
+  usagePeriod: Usage
+  usageLifetime: Usage
+  usageWarn: number              // request threshold, 0 = off
+}
+
+export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number }

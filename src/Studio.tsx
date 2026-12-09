@@ -1,0 +1,216 @@
+import { useEffect, useRef, useState } from 'react'
+import { BookOpen, Check, ChevronDown, Download, FilePlus, GraduationCap, Headphones, Layers, Loader2, Network, Play, Send, Settings as Cog, Sparkles, Square, FileText, RotateCcw } from 'lucide-react'
+import type { Block, Card, Note, Settings } from './types'
+import { aiReady, localTutor, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
+import { blocksToText, noteText, textToBlocks, uid } from './store'
+import { Modal } from './ui'
+
+export type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
+interface Props {
+  note: Note; notes: Note[]; settings: Settings; ask: Ask
+  onSettings: (s: Settings) => void; openSettings: () => void
+  onCards: (cards: Card[]) => void
+  onAppend: (blocks: Block[]) => void
+  onDraft: (title: string, blocks: Block[]) => void
+  openMap: () => void
+  tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
+}
+type Chat = { role: 'user' | 'assistant'; content: string; meta?: string; pivot?: boolean }
+
+export function Studio(p: Props) {
+  return (
+    <div className="studio">
+      <div className="studio-tabs">
+        <button className={p.tab === 'chat' ? 'on' : ''} onClick={() => p.setTab('chat')}><Sparkles size={15} /> Tutor</button>
+        <button className={p.tab === 'study' ? 'on' : ''} onClick={() => p.setTab('study')}><GraduationCap size={15} /> Study tools</button>
+      </div>
+      {p.tab === 'chat' ? <ChatPane {...p} /> : <StudyPane {...p} />}
+    </div>
+  )
+}
+
+function ChatPane({ note, settings, ask, onSettings, openSettings, onAppend, onDraft }: Props) {
+  const store = useRef<Record<string, Chat[]>>({})
+  const [, force] = useState(0)
+  const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
+  const end = useRef<HTMLDivElement>(null)
+  const msgs = store.current[note.id] || []
+  const ready = aiReady(settings)
+  const provs = usableProviders(settings)
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length, busy, note.id])
+
+  const send = async (text: string) => {
+    if (!text.trim() || busy) return
+    const hist = [...msgs, { role: 'user' as const, content: text }]
+    store.current[note.id] = hist; setQ(''); force(x => x + 1)
+    if (!ready) { store.current[note.id] = [...hist, { role: 'assistant', content: localTutor(noteText(note), text) }]; force(x => x + 1); return }
+    setBusy(true)
+    try {
+      const sys = TUTOR + `\n\nThe student's current note, "${note.title}":\n"""\n${noteText(note).slice(0, 12000)}\n"""`
+      const r = await ask(sys, hist.slice(-12).map(m => ({ role: m.role, content: m.content })))
+      store.current[note.id] = [...hist, { role: 'assistant', content: r.text, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
+    } catch (e) {
+      store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t reach an AI provider. ' + (e as Error).message.replace('NO_PROVIDER', 'None is set up.') }]
+    }
+    setBusy(false); force(x => x + 1)
+  }
+  const exportChat = () => {
+    const t = `# Chat — ${note.title}\n\n` + msgs.map(m => `**${m.role === 'user' ? 'You' : 'ONYX'}:** ${m.content}`).join('\n\n') + '\n\n---\n\n## Note\n\n' + noteText(note)
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/markdown' })); a.download = (note.title || 'chat') + '-chat.md'; a.click()
+  }
+  const chips = ['Explain this simply', 'Give me a worked example', 'Quiz me', 'What are the key points?']
+
+  return (
+    <div className="chat">
+      <div className="msgs">
+        {!msgs.length && (
+          <div className="intro"><div className="orb">✦</div><h3>Learn from “{note.title || 'this note'}”</h3>
+            <p>Ask anything. I’ll teach from your note and test you on it.</p>
+            {!ready && <button className="banner" onClick={openSettings}><Cog size={14} /> Add an AI key for full answers</button>}
+            <div className="chips">{chips.map(c => <button key={c} onClick={() => send(c)}>{c}</button>)}</div></div>
+        )}
+        {msgs.map((m, i) => (
+          <div key={i} className={'msg ' + m.role}>
+            <div className="bubble">{m.content}</div>
+            {m.role === 'assistant' && i > 0 && <div className="msg-foot">
+              {m.pivot && <span className="pivot" title="Primary provider failed">via {m.meta}</span>}
+              <button onClick={() => onAppend(textToBlocks(m.content))}>Add to note</button>
+              <button onClick={() => onDraft('AI: ' + (msgs[i - 1]?.content || note.title).slice(0, 40), textToBlocks(m.content))}>Save as new note</button>
+            </div>}
+          </div>
+        ))}
+        {busy && <div className="msg assistant"><div className="bubble typing"><Loader2 size={14} className="spin" /> Thinking…</div></div>}
+        <div ref={end} />
+      </div>
+      <div className="composer">
+        <textarea rows={2} placeholder="Ask, or say “quiz me”…" value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(q) } }} />
+        <div className="comp-foot">
+          <button className="ghost" title="Export chat" onClick={exportChat} disabled={!msgs.length}><Download size={14} /></button>
+          <div className="spacer" />
+          <div className="model-wrap">
+            <button className="model" onClick={() => setMenu(!menu)}>{ready ? (settings.autoSelect ? 'Auto' : provs[0].name) : 'No AI'} <ChevronDown size={13} /></button>
+            {menu && (
+              <div className="model-menu" onMouseLeave={() => setMenu(false)}>
+                <label className="check"><input type="checkbox" checked={settings.autoSelect} onChange={e => onSettings({ ...settings, autoSelect: e.target.checked })} /> Auto-select model</label>
+                {provs.map((pr, i) => <button key={pr.id} className={i === 0 && !settings.autoSelect ? 'sel' : ''} onClick={() => { onSettings({ ...settings, autoSelect: false, chain: [pr.id, ...settings.providers.map(x => x.id).filter(x => x !== pr.id)] }); setMenu(false) }}>
+                  <b>{pr.name}</b><small>{pr.model}</small>{i === 0 && <Check size={13} />}</button>)}
+                <button onClick={() => { setMenu(false); openSettings() }}><Cog size={13} /> Manage models & keys</button>
+              </div>)}
+          </div>
+          <button className="send" onClick={() => send(q)} disabled={!q.trim() || busy}><Send size={15} /></button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function localCards(note: Note): Card[] {
+  const out: Card[] = []
+  note.blocks.forEach(b => {
+    if (b.type === 'toggle' && b.text && b.body) out.push({ id: uid('c'), front: b.text, back: b.body, box: 0, due: 0 })
+    const m = b.text.match(/^(.{2,60}?)\s*[:–—-]\s+(.{6,})$/); if (m && b.type !== 'h1' && b.type !== 'h2') out.push({ id: uid('c'), front: 'What is ' + m[1] + '?', back: m[2], box: 0, due: 0 })
+    if (b.type === 'equation' && b.latex) out.push({ id: uid('c'), front: 'Write the equation from “' + note.title + '”', back: '$$' + b.latex + '$$', box: 0, due: 0 })
+  })
+  return out
+}
+
+function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setTab }: Props) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [err, setErr] = useState('')
+  const [review, setReview] = useState(false)
+  const [audio, setAudio] = useState<string | null>(null)
+  const ready = aiReady(settings)
+  const due = note.cards.filter(c => c.due <= Date.now())
+  const run = async (k: string, fn: () => Promise<void>) => { setBusy(k); setErr(''); try { await fn() } catch (e) { setErr((e as Error).message.replace('NO_PROVIDER', 'Add an AI key in Settings first.')) } setBusy(null) }
+
+  const flash = () => run('cards', async () => {
+    let cards: Card[] = []
+    if (ready) {
+      const r = await ask('You create study flashcards. Reply with ONLY a JSON array like [{"front":"…","back":"…"}]. 8 to 14 cards, covering the most testable facts. Plain text only.', [{ role: 'user', content: `Make flashcards from this note:\n${noteText(note).slice(0, 12000)}` }])
+      cards = (parseJSON<{ front: string; back: string }[]>(r.text) || []).filter(c => c.front && c.back).map(c => ({ id: uid('c'), front: String(c.front), back: String(c.back), box: 0, due: 0 }))
+    }
+    if (!cards.length) cards = localCards(note)
+    if (!cards.length) throw new Error('Not enough content yet. Add some facts or dropdowns, or connect an AI.')
+    onCards([...note.cards, ...cards])
+  })
+  const summary = (kind: string, prompt: string) => run(kind, async () => {
+    const r = await ask('You write excellent study notes in simple Markdown (# heading, ## subheading, - bullets, plain-text maths).', [{ role: 'user', content: `${prompt}\n\nSource note:\n${noteText(note).slice(0, 12000)}` }])
+    onDraft(`${kind}: ${note.title}`, textToBlocks(r.text))
+  })
+  const podcast = () => run('audio', async () => {
+    const r = await ask('You write short, engaging two-host study podcast scripts. Format every line as "ALEX: …" or "SAM: …". About 14 to 20 lines. No stage directions.', [{ role: 'user', content: `Make a study podcast about this note:\n${noteText(note).slice(0, 12000)}` }])
+    setAudio(r.text)
+  })
+
+  const tools: { k: string; icon: React.ReactNode; title: string; sub: string; ai: boolean; go: () => void }[] = [
+    { k: 'map', icon: <Network size={18} />, title: 'Mind map', sub: 'Open this note as an editable diagram', ai: false, go: openMap },
+    { k: 'cards', icon: <Layers size={18} />, title: 'Make flashcards', sub: ready ? 'AI builds a deck from this note' : 'Built from your dropdowns and definitions', ai: false, go: flash },
+    { k: 'Cornell notes', icon: <FileText size={18} />, title: 'Cornell notes', sub: 'Cues, notes and summary', ai: true, go: () => summary('Cornell notes', 'Rewrite this as Cornell notes: a Cues column list, a Notes section, and a short Summary.') },
+    { k: 'Cheat sheet', icon: <BookOpen size={18} />, title: 'Exam cheat sheet', sub: 'Formulas and must-know facts', ai: true, go: () => summary('Cheat sheet', 'Make a one-page exam cheat sheet with key formulas and must-know facts only.') },
+    { k: 'Summary', icon: <FileText size={18} />, title: 'Topic summary', sub: 'Short revision summary', ai: true, go: () => summary('Summary', 'Write a concise revision summary with headings and bullet points.') },
+    { k: 'audio', icon: <Headphones size={18} />, title: 'Audio overview', sub: 'Two-host study podcast you can listen to', ai: true, go: podcast },
+  ]
+  return (
+    <div className="study">
+      {err && <div className="err">{err}</div>}
+      {note.cards.length > 0 && (
+        <button className="deck" onClick={() => setReview(true)}><Layers size={18} /><div><b>Review flashcards</b><small>{due.length} due · {note.cards.length} total</small></div><Play size={15} /></button>
+      )}
+      {tools.map(t => (
+        <button key={t.k} className="tool" disabled={!!busy || (t.ai && !ready)} onClick={t.go}>
+          <span className="ic">{busy === t.k ? <Loader2 size={18} className="spin" /> : t.icon}</span><div><b>{t.title}</b><small>{t.ai && !ready ? 'Needs an AI key' : t.sub}</small></div>
+        </button>
+      ))}
+      <button className="tool" onClick={() => setTab('chat')}><span className="ic"><Sparkles size={18} /></span><div><b>Quiz me</b><small>Open the tutor and ask to be tested</small></div></button>
+      {review && <Review note={note} onClose={() => setReview(false)} onCards={onCards} />}
+      {audio && <Podcast script={audio} title={note.title} onClose={() => setAudio(null)} />}
+      <p className="muted small">{notes.length} notes in your vault</p>
+    </div>
+  )
+}
+
+function Review({ note, onClose, onCards }: { note: Note; onClose: () => void; onCards: (c: Card[]) => void }) {
+  const [queue] = useState(() => { const d = note.cards.filter(c => c.due <= Date.now()); return d.length ? d : note.cards })
+  const [i, setI] = useState(0), [flip, setFlip] = useState(false)
+  const c = queue[i]
+  const rate = (r: 0 | 1 | 2) => {
+    const box = r === 0 ? 0 : Math.min(5, c.box + r), days = [0, 1, 2, 4, 8, 16][box]
+    onCards(note.cards.map(x => x.id === c.id ? { ...x, box, due: r === 0 ? Date.now() + 60000 : Date.now() + days * 86400000 } : x))
+    setFlip(false); setI(i + 1)
+  }
+  return (
+    <Modal title={c ? `Card ${i + 1} of ${queue.length}` : 'Done'} onClose={onClose} className="small">
+      {c ? <>
+        <div className="flip" onClick={() => setFlip(!flip)}><small>{flip ? 'Answer' : 'Question'}</small><div>{flip ? c.back : c.front}</div>{!flip && <em>Tap to reveal</em>}</div>
+        {flip ? <div className="rate"><button onClick={() => rate(0)}>Again</button><button onClick={() => rate(1)}>Good</button><button onClick={() => rate(2)}>Easy</button></div>
+          : <div className="rate"><button className="primary" onClick={() => setFlip(true)}>Show answer</button></div>}
+      </> : <><p>Nice work, that’s this deck for now.</p><div className="rate"><button onClick={() => setI(0)}><RotateCcw size={14} /> Go again</button><button className="primary" onClick={onClose}>Close</button></div></>}
+    </Modal>
+  )
+}
+
+function Podcast({ script, title, onClose }: { script: string; title: string; onClose: () => void }) {
+  const lines = script.split('\n').map(l => l.trim()).filter(Boolean)
+  const [playing, setPlaying] = useState(false), [cur, setCur] = useState(-1)
+  const stop = () => { speechSynthesis.cancel(); setPlaying(false); setCur(-1) }
+  useEffect(() => stop, [])
+  const play = () => {
+    stop(); setPlaying(true)
+    const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'))
+    lines.forEach((l, i) => {
+      const who = /^SAM/i.test(l) ? 1 : 0, u = new SpeechSynthesisUtterance(l.replace(/^[A-Za-z]+:\s*/, ''))
+      if (voices.length) u.voice = voices[who % voices.length]; u.pitch = who ? 1.15 : 0.9; u.rate = 1.02
+      u.onstart = () => setCur(i); if (i === lines.length - 1) u.onend = () => { setPlaying(false); setCur(-1) }
+      speechSynthesis.speak(u)
+    })
+  }
+  return (
+    <Modal title="Audio overview" onClose={() => { stop(); onClose() }}>
+      <div className="rate"><button className="primary" onClick={playing ? stop : play}>{playing ? <><Square size={14} /> Stop</> : <><Play size={14} /> Play</>}</button>
+        <button onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([`# ${title}: audio overview\n\n` + script], { type: 'text/markdown' })); a.download = 'audio-overview.md'; a.click() }}><Download size={14} /> Transcript</button></div>
+      <div className="transcript">{lines.map((l, i) => <p key={i} className={i === cur ? 'now' : ''}>{l}</p>)}</div>
+    </Modal>
+  )
+}
+void FilePlus; void blocksToText

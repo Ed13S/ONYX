@@ -1,0 +1,91 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Clipboard, Download, FileDown, Printer, Search } from 'lucide-react'
+import type { Block, Note, Vault } from './types'
+import { block, blocksToText, noteToMarkdown, textToBlocks } from './store'
+import type { Conflict } from './drive'
+import { Modal } from './ui'
+
+const save = (name: string, text: string, type = 'text/markdown') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
+
+export function ShareDialog({ note, vault, onClose }: { note: Note; vault: Vault; onClose: () => void }) {
+  const [copied, setCopied] = useState(false)
+  const md = noteToMarkdown(note)
+  const print = () => {
+    const w = window.open('', '_blank'); if (!w) return
+    const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    const body = note.blocks.map(b => b.type === 'h1' ? `<h1>${esc(b.text)}</h1>` : b.type === 'h2' ? `<h2>${esc(b.text)}</h2>` : b.type === 'equation' ? `<p class="eq">${esc(b.latex || '')}</p>` : b.type === 'toggle' ? `<p><b>${esc(b.text)}</b><br>${esc(b.body || '')}</p>` : b.type === 'bullet' ? `<li>${esc(b.text)}</li>` : `<p>${esc(b.text)}</p>`).join('')
+    w.document.write(`<title>${esc(note.title)}</title><style>body{font:16px/1.6 Georgia,serif;max-width:720px;margin:40px auto}.eq{font-family:monospace;text-align:center}</style><h1>${esc(note.title)}</h1>${body}`); w.document.close(); w.print()
+  }
+  const opts = [
+    { icon: <Clipboard size={18} />, t: copied ? 'Copied' : 'Copy as Markdown', d: 'Paste into any app', go: () => { navigator.clipboard.writeText(md); setCopied(true) } },
+    { icon: <Download size={18} />, t: 'Download Markdown', d: 'Opens in Obsidian, Notion, VS Code', go: () => save((note.title || 'note') + '.md', md) },
+    { icon: <Printer size={18} />, t: 'Print or save as PDF', d: 'Clean printable page', go: print },
+    { icon: <FileDown size={18} />, t: 'Back up whole vault', d: 'Every note and map as one file', go: () => save('onyx-vault-backup.json', JSON.stringify(vault), 'application/json') },
+  ]
+  return <Modal title="Share or export" onClose={onClose} className="small">{opts.map(o => <button key={o.t} className="choice row" onClick={o.go}><span className="ic">{o.icon}</span><span><b>{o.t}</b><small>{o.d}</small></span></button>)}</Modal>
+}
+
+export function HelpDialog({ onClose }: { onClose: () => void }) {
+  const items: [string, string][] = [
+    ['Write', 'Click and type. Press / on an empty line for equations, dropdowns, links, files and a mind map. # + space makes a heading.'],
+    ['Equations', 'Add an equation block, click it, then pick fractions, powers, roots, matrices and symbols from the bar. You can also type on the touch keyboard.'],
+    ['Links', 'Add a “Link to note” block, search for a note, or type a new name. ONYX asks if it belongs inside the current note or on its own, or can decide.'],
+    ['Mind map', 'Open the Mind map tab. Drag nodes, drag the dot on a line to bend it, double-click empty space to add an idea, and “Create page” on a node to make its note.'],
+    ['Study', 'The right panel teaches from your note, builds flashcards, summaries and a listenable podcast. Add an AI key in Settings for full answers.'],
+    ['Everywhere', 'Right-click blocks, notes in the sidebar and the map for options. ⌘/Ctrl+K opens the command palette, ⌘/Ctrl+P switches notes.'],
+  ]
+  return <Modal title="How ONYX works" onClose={onClose}><div className="help">{items.map(([h, t]) => <div key={h}><b>{h}</b><p>{t}</p></div>)}</div></Modal>
+}
+
+interface Cmd { label: string; hint?: string; run: () => void; group: string }
+export function Palette({ mode, notes, commands, onOpen, onClose }: { mode: 'cmd' | 'switch'; notes: Note[]; commands: Cmd[]; onOpen: (id: string) => void; onClose: () => void }) {
+  const [q, setQ] = useState(''), [sel, setSel] = useState(0)
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+  const items = useMemo(() => {
+    const ql = q.toLowerCase()
+    const ns = notes.filter(n => n.title.toLowerCase().includes(ql) || (ql.length > 2 && blocksToText(n.blocks).toLowerCase().includes(ql))).slice(0, 8).map(n => ({ group: 'Notes', label: n.title || 'Untitled', run: () => onOpen(n.id) } as Cmd))
+    const cs = mode === 'cmd' ? commands.filter(c => c.label.toLowerCase().includes(ql)) : []
+    return [...cs, ...ns]
+  }, [q, notes, commands, mode])
+  const go = (c?: Cmd) => { if (!c) return; onClose(); setTimeout(c.run, 0) }
+  return (
+    <div className="overlay top" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="palette">
+        <div className="pal-in"><Search size={16} /><input ref={ref} placeholder={mode === 'cmd' ? 'Search notes or type a command…' : 'Jump to a note…'} value={q}
+          onChange={e => { setQ(e.target.value); setSel(0) }}
+          onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setSel(Math.min(sel + 1, items.length - 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(Math.max(sel - 1, 0)) } else if (e.key === 'Enter') go(items[sel]); else if (e.key === 'Escape') onClose() }} /></div>
+        <div className="pal-list">{items.map((c, i) => <button key={i} className={i === sel ? 'sel' : ''} onMouseEnter={() => setSel(i)} onClick={() => go(c)}><small>{c.group}</small><span>{c.label}</span>{c.hint && <kbd>{c.hint}</kbd>}</button>)}
+          {!items.length && <div className="empty">Nothing found</div>}</div>
+      </div>
+    </div>
+  )
+}
+
+export function ConflictDialog({ conflicts, onResolve, onClose }: { conflicts: Conflict[]; onResolve: (id: string, blocks: Block[], title: string) => void; onClose: () => void }) {
+  const c = conflicts[0]
+  const [manual, setManual] = useState<string | null>(null)
+  useEffect(() => setManual(null), [c?.id])
+  if (!c) return null
+  const a = blocksToText(c.mine.blocks).split('\n'), b = blocksToText(c.theirs.blocks).split('\n')
+  const aS = new Set(a), bS = new Set(b)
+  const both = () => {
+    const have = new Set(c.mine.blocks.map(x => x.text + (x.latex || '') + (x.body || '')))
+    return [...c.mine.blocks, ...c.theirs.blocks.filter(x => !have.has(x.text + (x.latex || '') + (x.body || '')))]
+  }
+  const col = (lines: string[], other: Set<string>, h: string) => <div className="dcol"><h4>{h}</h4>{lines.map((l, i) => <div key={i} className={'dl ' + (l && !other.has(l) ? 'diff' : '')}>{l || ' '}</div>)}</div>
+  return (
+    <Modal title={`Conflict: ${c.mine.title || 'Untitled'}${conflicts.length > 1 ? ` (${conflicts.length} left)` : ''}`} onClose={onClose} wide>
+      <p className="muted">This note changed on two devices. Highlighted lines differ.</p>
+      {manual === null ? <div className="diff-grid">{col(a, bS, 'Mine (this device)')}{col(b, aS, 'Theirs (Google Drive)')}</div>
+        : <textarea className="manual" value={manual} onChange={e => setManual(e.target.value)} />}
+      <div className="rate">
+        <button onClick={() => onResolve(c.id, c.mine.blocks, c.mine.title)}>Keep mine</button>
+        <button onClick={() => onResolve(c.id, c.theirs.blocks, c.theirs.title)}>Keep theirs</button>
+        <button onClick={() => onResolve(c.id, both(), c.mine.title)}>Keep both</button>
+        {manual === null ? <button onClick={() => setManual(blocksToText(both()))}>Edit manually</button> : <button className="primary" onClick={() => onResolve(c.id, textToBlocks(manual), c.mine.title)}>Save edit</button>}
+      </div>
+    </Modal>
+  )
+}
+void block
