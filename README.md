@@ -1,42 +1,69 @@
 # ONYX
 
-A local-first study vault: block-based notes, a visual equation editor, linked mind maps, an AI tutor, flashcards, and optional Google Drive sync. Static site, so it runs on GitHub Pages with no backend.
+A study vault that lives in your browser: block-based notes, a visual equation editor, linked mind maps, an AI tutor and flashcards, with optional Google Drive sync. No account and nothing to install.
 
-## Run
+**Open it here: <https://ed13s.github.io/ONYX/>**
 
-```bash
-npm install
-npm run dev      # http://localhost:5173
-npm run build    # outputs dist/
-```
+You can install it like an app: on iPad or iPhone use Share → Add to Home Screen, on Android, Windows and Mac use the Install button in your browser.
 
-## What works today
+## What you can do
 
-- **Block editor.** Click and type. `/` on an empty line inserts equations, dropdowns, note links, files, mind maps. `# `, `## `, `- `, `[] `, `> ` shortcuts. Right-click any block for options. Drag/drop or paste files.
-- **Equations.** WYSIWYG via MathLive. A bar of templates (fractions, powers, roots, sums, integrals, matrices, Greek, symbols) and a touch keyboard. No LaTeX needed.
-- **Notes and links.** Nested notes in the sidebar (drag to re-parent, right-click menu). A link block searches existing notes or creates one, asking whether it goes inside the current note, on its own, or "let ONYX decide" (AI if configured, otherwise keyword matching).
-- **Mind maps.** Pan/zoom canvas; drag nodes; drag the dot on a line to bend it; Tab/Enter add branch/sibling; "Create page" turns a node into a child note; link nodes to existing notes; AI "Expand" and "Rebuild"; tidy layout.
-- **AI.** Settings -> AI: OpenRouter, Gemini, OpenAI, Anthropic and any OpenAI-compatible endpoint (Ollama, LM Studio, Groq). Per-provider key/model, Test connection, ordered fallback chain (any provider can fail over to any other), "free only" mode, request/token usage counters (current period and lifetime). Without a key the tutor falls back to simple local answers.
-- **Study tools.** Tutor chat that reads the open note; flashcards with spaced review; Cornell notes / cheat sheet / summary saved as drafts; two-host audio overview played with the browser's speech engine.
-- **Google Drive sync.** Guided sign-in (Google Identity Services, `drive.file` scope). Syncs one file, `onyx-vault.json`, in a Drive folder you name. Interval 15s/30s/60s/5m/manual, debounced sync after edits, runs in the background. Conflicts: keep latest (old version saved to history) or a side-by-side chooser (keep mine / theirs / both / edit).
-- **Command palette** `Ctrl/Cmd+K`, **quick switcher** `Ctrl/Cmd+P`, share/export (Markdown, print/PDF, whole-vault backup), Markdown import.
+- **Write notes in blocks.** Click and type. Type `/` on an empty line to add equations, dropdowns, note links, files or mind maps. Shortcuts: `# `, `## `, `- `, `[] `, `> `. Right-click any block for options, and drag or paste files in.
+- **Write equations without LaTeX.** A visual editor with templates (fractions, powers, roots, sums, integrals, matrices, Greek letters) and a touch keyboard. Inline maths works too (`Ctrl/Cmd+M`).
+- **Organise notes.** Nest notes in the sidebar and drag to rearrange. A link block finds an existing note or makes a new one.
+- **Draw mind maps.** Pan and zoom, drag nodes, bend lines, and press Tab or Enter to add branches. Turn any node into its own page, or link it to a note.
+- **Study with the AI tutor.** It reads the note you have open. Ask questions, make flashcards with spaced review, and generate Cornell notes, cheat sheets and summaries. You can attach PDFs, Word files, text and images.
+- **Quick navigation.** Command palette `Ctrl/Cmd+K`, quick switcher `Ctrl/Cmd+P`.
+- **Share and back up.** Export as Markdown, print or save as PDF, or back up the whole vault. You can also import Markdown files.
 
-- **Outside AIs.** Settings -> Outside AI: assistants with Google Drive access save `.md`/Google Docs into `ONYX/ai-drafts`; ONYX imports them as drafts on sync (asks for read-only Drive scope).
-- **Install as an app** on iPad/iPhone (Share -> Add to Home Screen), Android, Windows and Mac (browser Install button).
+## Setting up the AI tutor (optional)
 
-Data is stored in the browser (localStorage for notes, IndexedDB for attachments).
+Open **Settings → AI** and add a key for any provider you like: OpenRouter, Gemini, OpenAI, Anthropic, or an OpenAI-compatible service such as Ollama, LM Studio or Groq. Press **Test connection** to check it. You can set a backup order so another provider takes over if one fails, and a "free only" mode. Without a key the tutor gives simple local answers.
 
-## Google sign-in setup (free, no billing)
+Your key is stored only in your browser and is sent only to the provider you chose.
 
-1. https://console.cloud.google.com/apis/credentials -> create a project.
-2. Enable the Google Drive API and set up the OAuth consent screen (External; add yourself as a test user).
-3. Create an OAuth client ID (Web application). Add your site origin, e.g. `https://ed13s.github.io`, under Authorised JavaScript origins.
-4. Either paste the Client ID in ONYX's setup, or set the repo variable `GOOGLE_CLIENT_ID` (Settings -> Secrets and variables -> Actions -> Variables) so visitors only press "Sign in with Google".
+## Google Drive sync (optional)
 
-## Deploy to GitHub Pages
+In **Settings**, press **Sign in with Google**. ONYX saves one file, `onyx-vault.json`, in a Drive folder you name, and only has access to files it creates itself. Pick how often it syncs, or sync by hand. If the same note changed in two places, you choose which version to keep, or keep both.
 
-Settings -> Pages -> Source: **GitHub Actions**. Pushing to `main` builds and publishes via `.github/workflows/deploy.yml`.
+If Settings asks for a **Client ID**, Drive sync has not been switched on for this site yet, and you can still use everything else.
 
-## Not built yet
+## Your data and privacy
 
-See [HANDOFF.md](HANDOFF.md).
+Notes are stored in your browser (attachments in its database). Nothing is sent to a server unless you turn on Drive sync or the AI tutor. Clearing your browser data erases your vault, so back it up regularly. Read the [privacy policy](https://ed13s.github.io/ONYX/privacy.html).
+
+## Known limits
+
+- Attachments are not synced to Drive yet.
+- There is no undo or redo yet.
+- You can import `.md` and `.txt` files only.
+- AI and Drive features depend on your own keys and sign-in, and can fail if a provider changes.
+
+<!-- more-tools:start -->
+## More free tools
+
+Everything below runs in your browser with nothing to install. My main site is <https://ed13s.github.io/>.
+
+| Tool | What it does |
+|---|---|
+| [MakeSpec](https://ed13s.github.io/MakeSpec/) | Turn a project idea into a build plan, 3D model, circuit and code |
+| [WireFrame](https://ed13s.github.io/WireFrame/) | Circuit editor with a breadboard view and simulator |
+| [ONYX](https://ed13s.github.io/ONYX/) | Study vault with notes, equations, mind maps and an AI tutor |
+| [Monash Prep Course](https://ed13s.github.io/Course/) | Free maths and physics course for first-year engineering and CS |
+| [Study Guide](https://ed13s.github.io/WB/) | Interactive Systems Engineering and Physics 3&4 revision (needs the access phrase) |
+| [MathQuest](https://ed13s.github.io/RS/) | 30-module maths catch-up course |
+| [Circular Functions Course](https://ed13s.github.io/page/) | Methods revision on circular functions |
+| [CAS-OS](https://ed13s.github.io/cas-os/) | TI-Nspire-style calculator in the browser |
+| [Nspire Web CAS](https://ed13s.github.io/nspire-web/) | Notes and CAS console with .tns files |
+| [Parts Generator](https://ed13s.github.io/Parts-Generator/) | Make Fritzing and KiCad parts from a description |
+| [Part Doctor](https://ed13s.github.io/doc/) | Check and repair Fritzing parts |
+| [Enclosure Generator](https://ed13s.github.io/Enclosure-Generator/) | AI-made 3D-printable cases |
+| [Exam Timer](https://ed13s.github.io/Exam-Timer/) | Reading and writing time countdown |
+| [Invoice Generator](https://ed13s.github.io/INV/) | Build invoices from items and saved clients |
+| [Invoice Creator](https://ed13s.github.io/invoice/) | Turn trip messages into invoice lines |
+| [Temp Mail](https://ed13s.github.io/tempmail/) | Disposable email inbox |
+<!-- more-tools:end -->
+
+## Licence
+
+All rights reserved. You may use ONYX through the link above, or open an unmodified copy on your own device for personal use. You may not copy, modify, host or redistribute it. Suggestions are welcome: [open an issue](https://github.com/Ed13S/ONYX/issues). Full terms in [LICENSE](LICENSE).
