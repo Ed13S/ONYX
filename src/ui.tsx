@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import { Search, X } from 'lucide-react'
 import type { Note } from './types'
 
@@ -61,4 +61,15 @@ export const timeAgo = (t: number) => {
   if (s < 3600) return Math.floor(s / 60) + ' min ago'
   if (s < 86400) return Math.floor(s / 3600) + ' h ago'
   return new Date(t).toLocaleDateString()
+}
+
+/** Touch long-press -> context menu (iPad / phone have no right-click). */
+export function useLongPress(cb: (x: number, y: number) => void, ms = 480) {
+  const t = useRef<number | undefined>(undefined), p = useRef({ x: 0, y: 0 })
+  const stop = () => { clearTimeout(t.current) }
+  return {
+    onTouchStart: (e: TouchEvent) => { const c = e.touches[0]; p.current = { x: c.clientX, y: c.clientY }; stop(); t.current = window.setTimeout(() => cb(p.current.x, p.current.y), ms) },
+    onTouchMove: (e: TouchEvent) => { const c = e.touches[0]; if (Math.hypot(c.clientX - p.current.x, c.clientY - p.current.y) > 10) stop() },
+    onTouchEnd: stop, onTouchCancel: stop,
+  }
 }

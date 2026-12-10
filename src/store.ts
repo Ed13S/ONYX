@@ -22,7 +22,7 @@ export const defaultSettings = (): Settings => ({
   chain: [], autoSelect: true, freeOnly: false,
   syncMode: 'local', syncInterval: 30, conflict: 'latest',
   googleClientId: '', driveFolder: 'ONYX',
-  usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0,
+  usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0, externalAI: false, inboxSeen: [],
 })
 
 const K = { vault: 'onyx.vault.v2', settings: 'onyx.settings.v2', history: 'onyx.history.v2', setup: 'onyx.setup.v2' }
@@ -86,6 +86,7 @@ export function blocksToText(blocks: Block[]): string {
     switch (b.type) {
       case 'h1': return '# ' + b.text
       case 'h2': return '## ' + b.text
+      case 'h3': return '### ' + b.text
       case 'bullet': return '- ' + b.text
       case 'todo': return `- [${b.done ? 'x' : ' '}] ${b.text}`
       case 'callout': return '> ' + b.text
@@ -100,20 +101,37 @@ export function blocksToText(blocks: Block[]): string {
 }
 export const noteToMarkdown = (n: Note) => `---\nid: ${n.id}\ntitle: ${n.title}\ntags: [${n.tags.join(', ')}]\nupdated: ${new Date(n.updatedAt).toISOString()}\n---\n\n` + blocksToText(n.blocks) + '\n'
 
+
+/** Normalises AI/Markdown output into ONYX blocks: headings, lists, equations, callouts, tables as text. */
 export function textToBlocks(src: string): Block[] {
+  let t = src.replace(/\r/g, '')
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n$$' + m.trim() + '$$\n')
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, m) => '$' + m.trim() + '$')
+    .replace(/\$\$([\s\S]*?)\$\$/g, (_, m) => '\n$$' + m.replace(/\n/g, ' ').trim() + '$$\n')
+  const clean = (x: string) => x.replace(/\*\*(.+?)\*\*/g, '$1').replace(/__(.+?)__/g, '$1').replace(/(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?![*\w])/g, '$1').replace(/`([^`]+)`/g, '$1').replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1 ($2)').trim()
   const out: Block[] = []
-  for (const raw of src.split(/\n{1,}/)) {
-    const l = raw.trim(); if (!l) continue
-    if (l.startsWith('## ')) out.push(block('h2', l.slice(3)))
-    else if (l.startsWith('# ')) out.push(block('h1', l.slice(2)))
-    else if (/^[-*] \[[ x]\] /.test(l)) out.push(block('todo', l.slice(6), { done: l[3] === 'x' }))
-    else if (/^[-*•] /.test(l)) out.push(block('bullet', l.slice(2)))
-    else if (l.startsWith('> ')) out.push(block('callout', l.slice(2)))
-    else if (/^\$\$.*\$\$$/.test(l)) out.push(block('equation', '', { latex: l.slice(2, -2) }))
-    else out.push(block('p', l))
+  let inCode = false, code: string[] = []
+  for (const raw of t.split('\n')) {
+    const l = raw.trimEnd()
+    if (/^```/.test(l.trim())) { if (inCode) { out.push(block('callout', code.join('\n'))); code = [] } inCode = !inCode; continue }
+    if (inCode) { code.push(l); continue }
+    const s2 = l.trim(); if (!s2 || /^[-*_]{3,}$/.test(s2) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(s2)) continue
+    let m: RegExpMatchArray | null
+    if ((m = s2.match(/^\$\$(.+)\$\$$/))) out.push(block('equation', '', { latex: m[1].trim() }))
+    else if ((m = s2.match(/^#\s+(.*)/))) out.push(block('h1', clean(m[1])))
+    else if ((m = s2.match(/^##\s+(.*)/))) out.push(block('h2', clean(m[1])))
+    else if ((m = s2.match(/^#{3,6}\s+(.*)/))) out.push(block('h3', clean(m[1])))
+    else if ((m = s2.match(/^[-*+•]\s+\[([ xX])\]\s+(.*)/))) out.push(block('todo', clean(m[2]), { done: m[1] !== ' ' }))
+    else if ((m = s2.match(/^(?:[-*+•]|\d+[.)])\s+(.*)/))) out.push(block('bullet', clean(m[1])))
+    else if ((m = s2.match(/^>\s?(.*)/))) out.push(block('callout', clean(m[1])))
+    else if (/^<\/?details|^<summary>/.test(s2)) continue
+    else if (s2.startsWith('|')) out.push(block('p', s2.replace(/^\||\|$/g, '').split('|').map(c => clean(c)).join('  ·  ')))
+    else out.push(block('p', clean(s2)))
   }
+  // a note that opens with a lone h1 is fine; fall back to one empty paragraph
   return out.length ? out : [block('p')]
 }
+export const firstHeading = (src: string) => (src.match(/^#{1,3}\s+(.+)$/m)?.[1] || '').replace(/[*`]/g, '').trim()
 
 export function noteText(n: Note) { return blocksToText(n.blocks) }
 
@@ -130,5 +148,5 @@ export function seedMap(note: Note, notes: Note[]): MindMap {
     nodes.push({ id, label: it.label, x: Math.cos(a) * 230, y: Math.sin(a) * 170, ...(it.noteId ? { noteId: it.noteId } : {}) } as never)
     edges.push({ id: uid('e'), from: 'root', to: id, bx: 0, by: 0 })
   })
-  return { id: uid('m'), title: note.title, nodes, edges, updatedAt: Date.now() }
+  return { id: uid('m'), title: note.title || 'Untitled map', nodes, edges, updatedAt: Date.now(), noteId: note.id }
 }

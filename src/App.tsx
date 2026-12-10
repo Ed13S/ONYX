@@ -1,35 +1,59 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, Check, ArrowUpToLine, Sigma,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
-import { block, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
+import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
 import { addUsage, ask as askProviders, aiReady, parseJSON, type Msg } from './ai'
-import { driveConnected, merge, signIn, syncVault, type Conflict } from './drive'
+import { driveConnected, merge, signIn, syncVault, type Conflict, type InboxItem } from './drive'
 import { Editor, type Placement } from './Editor'
 import { MapCanvas } from './MindMap'
 import { Studio } from './Studio'
 import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
-import { ContextMenu, timeAgo, type MenuItem } from './ui'
+import { DiagramDialog, NewMapDialog } from './Diagram'
+import { genMindmap } from './diagram'
+import { putFile } from './attachments'
+import { ContextMenu, timeAgo, useLongPress, type MenuItem } from './ui'
+
+const useMedia = (q: string) => {
+  const [m, setM] = useState(() => matchMedia(q).matches)
+  useEffect(() => { const mq = matchMedia(q), f = () => setM(mq.matches); mq.addEventListener('change', f); return () => mq.removeEventListener('change', f) }, [q])
+  return m
+}
+const BLANK_MAP = (title: string, noteId?: string): MindMap => ({ id: uid('m'), title, nodes: [{ id: 'root', label: title, x: 0, y: 0, ...(noteId ? { noteId } : {}) }], edges: [], updatedAt: Date.now(), ...(noteId ? { noteId } : {}) })
+
+function parseDraft(i: InboxItem): { title: string; tags: string[]; blocks: Block[] } {
+  let text = i.text.replace(/^﻿/, ''), title = '', tags: string[] = []
+  const fm = text.match(/^---\n([\s\S]*?)\n---\n?/)
+  if (fm) {
+    text = text.slice(fm[0].length)
+    title = fm[1].match(/^title:\s*(.+)$/m)?.[1]?.replace(/^["']|["']$/g, '').trim() || ''
+    tags = (fm[1].match(/^tags:\s*\[?(.*?)\]?$/m)?.[1] || '').split(',').map(t => t.trim()).filter(Boolean)
+  }
+  title ||= firstHeading(text) || i.name.replace(/\.[^.]+$/, '')
+  return { title, tags, blocks: textToBlocks(text) }
+}
 
 export default function App() {
   const [vault, setVault] = useState<Vault>(loadVault)
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [activeId, setActive] = useState(() => vault.notes[0].id)
+  const [activeMapId, setActiveMapId] = useState<string | null>(null)
   const [view, setView] = useState<'note' | 'map'>('note')
+  const narrow = useMedia('(max-width: 720px)'), compact = useMedia('(max-width: 900px)')
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap'>(null)
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
   const [status, setStatus] = useState('Saved')
   const [toast, setToast] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
-  const [ctx, setCtx] = useState<{ x: number; y: number; id: string } | null>(null)
+  const [ctx, setCtx] = useState<{ x: number; y: number; kind: 'note' | 'map' | 'more'; id: string } | null>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [query, setQuery] = useState('')
   const [dragId, setDragId] = useState<string | null>(null)
@@ -42,12 +66,14 @@ export default function App() {
   const snap = useRef<Record<string, number>>({})
 
   const note = vault.notes.find(n => n.id === activeId) || vault.notes[0]
-  const map = vault.maps.find(m => m.id === note.mapId)
+  const map = vault.maps.find(m => m.id === activeMapId) || null
+  const inMap = view === 'map' && !!map
 
   // ---- persistence
   useEffect(() => { const t = setTimeout(() => saveVault(vault), 400); return () => clearTimeout(t) }, [vault])
   useEffect(() => saveSettings(settings), [settings])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t) }, [toast])
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.action ? 14000 : 5000); return () => clearTimeout(t) }, [toast])
+  const notify = useCallback((text: string, action?: { label: string; run: () => void }) => setToast({ text, action }), [])
 
   // ---- helpers
   const patchNote = useCallback((id: string, f: (n: Note) => Partial<Note>, touch = true) => {
@@ -65,10 +91,11 @@ export default function App() {
   const askAI = useCallback((system: string, msgs: Msg[]) => askProviders(settingsRef.current, system, msgs, (i, o) =>
     setSettings(s => ({ ...s, usagePeriod: addUsage(s.usagePeriod, i, o), usageLifetime: addUsage(s.usageLifetime, i, o) }))), [])
   useEffect(() => {
-    if (settings.usageWarn > 0 && settings.usagePeriod.requests === settings.usageWarn) setToast({ text: `You’ve reached ${settings.usageWarn} AI requests this period.`, action: { label: 'Usage', run: () => setModal('settings') } })
+    if (settings.usageWarn > 0 && settings.usagePeriod.requests === settings.usageWarn) notify(`You’ve reached ${settings.usageWarn} AI requests this period.`, { label: 'Usage', run: () => setModal('settings') })
   }, [settings.usagePeriod.requests])
 
-  const open = (id: string) => { setActive(id); setView('note'); if (innerWidth < 900) setSidebar(false) }
+  const open = (id: string) => { if (!vaultRef.current.notes.some(n => n.id === id)) return; setActive(id); setView('note'); if (innerWidth < 900) setSidebar(false) }
+  const openMapId = (id: string) => { setActiveMapId(id); setView('map'); if (innerWidth < 900) setSidebar(false) }
 
   const suggestParent = async (title: string, hint: string): Promise<string | null> => {
     const ns = vaultRef.current.notes
@@ -87,7 +114,7 @@ export default function App() {
   }
 
   const createNote = useCallback(async (title: string, placement: Placement, parentId: string): Promise<Note> => {
-    const parent = placement === 'child' ? parentId : placement === 'auto' ? await suggestParent(title, parentId) : null
+    const parent = placement === 'child' ? (parentId || null) : placement === 'auto' ? await suggestParent(title, parentId) : null
     const n: Note = { id: uid('n'), title, parentId: parent, blocks: [block('p')], tags: [], createdAt: Date.now(), updatedAt: Date.now(), cards: [] }
     setVault(v => ({ ...v, notes: [...v.notes, n] }))
     if (parent) setCollapsed(c => ({ ...c, [parent]: false }))
@@ -97,7 +124,7 @@ export default function App() {
   const newNote = async (parent: string | null = null) => { const n = await createNote('', parent ? 'child' : 'independent', parent || ''); open(n.id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.focus(), 50) }
   const deleteNote = (id: string) => {
     const n = vault.notes.find(x => x.id === id)!
-    if (vault.notes.length === 1) return setToast({ text: 'You need at least one note.' })
+    if (vault.notes.length === 1) return notify('You need at least one note.')
     if (!confirm(`Delete “${n.title || 'Untitled'}”? Notes inside it move up one level.`)) return
     pushHistory(n)
     setVault(v => ({ ...v, notes: v.notes.filter(x => x.id !== id).map(x => x.parentId === id ? { ...x, parentId: n.parentId } : x) }))
@@ -109,45 +136,43 @@ export default function App() {
     patchNote(id, () => ({ parentId: parent }))
   }
 
+  // ---- maps (first-class, many per vault)
+  const addMap = (m: MindMap, goto = true) => { setVault(v => ({ ...v, maps: [...v.maps, m] })); if (goto) openMapId(m.id); return m }
   const showMap = () => {
-    if (!note.mapId) {
-      const m = seedMap(note, vault.notes)
-      setVault(v => ({ ...v, maps: [...v.maps, m], notes: v.notes.map(n => n.id === note.id ? { ...n, mapId: m.id } : n) }))
-    }
-    setView('map')
+    const existing = note.mapId && vault.maps.find(m => m.id === note.mapId)
+    if (existing) return openMapId(existing.id)
+    const m = seedMap(note, vault.notes)
+    setVault(v => ({ ...v, maps: [...v.maps, m], notes: v.notes.map(n => n.id === note.id ? { ...n, mapId: m.id } : n) })); openMapId(m.id)
+  }
+  const deleteMap = (id: string) => {
+    const m = vault.maps.find(x => x.id === id); if (!m || !confirm(`Delete the mind map “${m.title}”? Your notes stay.`)) return
+    setVault(v => ({ ...v, maps: v.maps.filter(x => x.id !== id), notes: v.notes.map(n => n.mapId === id ? { ...n, mapId: undefined } : n) }))
+    if (activeMapId === id) { setActiveMapId(null); setView('note') }
   }
   const rebuildMap = async () => {
-    if (!map) return
-    let fresh = seedMap(note, vault.notes)
-    if (aiReady(settings)) {
-      try {
-        const r = await askAI('You build mind maps. Reply with ONLY JSON: {"branches":[{"label":"…","children":["…","…"]}]}. 4 to 7 branches, each with 2 to 5 short children (1-4 words each).', [{ role: 'user', content: `Mind map for the note "${note.title}":\n${noteText(note).slice(0, 10000)}` }])
-        const j = parseJSON<{ branches: { label: string; children?: string[] }[] }>(r.text)
-        if (j?.branches?.length) {
-          const nodes: MindMap['nodes'] = [{ id: 'root', label: note.title, x: 0, y: 0, noteId: note.id }], edges: MindMap['edges'] = []
-          j.branches.slice(0, 8).forEach((b, i, arr) => {
-            const a = (i / arr.length) * Math.PI * 2 - Math.PI / 2, id = uid('n'); nodes.push({ id, label: b.label, x: Math.round(Math.cos(a) * 230), y: Math.round(Math.sin(a) * 190) })
-            edges.push({ id: uid('e'), from: 'root', to: id, bx: 0, by: 0 })
-            const kids = (b.children || []).slice(0, 5)
-            kids.forEach((c, k) => { const aa = a + (k - (kids.length - 1) / 2) * 0.42, cid = uid('n'); nodes.push({ id: cid, label: c, x: Math.round(Math.cos(a) * 230 + Math.cos(aa) * 170), y: Math.round(Math.sin(a) * 190 + Math.sin(aa) * 140) }); edges.push({ id: uid('e'), from: id, to: cid, bx: 0, by: 0 }) })
-          })
-          fresh = { ...fresh, nodes, edges }
-        }
-      } catch (e) { setToast({ text: 'AI map failed, used your headings instead.' }) }
-    }
-    fresh.nodes = fresh.nodes.map(n => { if (n.noteId) return n; const m = vault.notes.find(x => x.title.toLowerCase() === n.label.toLowerCase() && x.id !== note.id); return m ? { ...n, noteId: m.id } : n })
-    patchMap({ ...fresh, id: map.id })
+    if (!map?.noteId) return
+    const src = vault.notes.find(n => n.id === map.noteId); if (!src) return
+    let fresh = seedMap(src, vault.notes)
+    if (aiReady(settings)) { try { fresh = await genMindmap(askAI, src.title, noteText(src), src.id) } catch { notify('AI map failed, used your headings instead.') } }
+    fresh.nodes = fresh.nodes.map(n => { if (n.noteId) return n; const m = vault.notes.find(x => x.title.toLowerCase() === n.label.toLowerCase() && x.id !== src.id); return m ? { ...n, noteId: m.id } : n })
+    patchMap({ ...fresh, id: map.id, title: map.title })
   }
   const expandNode = async (label: string, context: string) => {
     const r = await askAI('Reply with ONLY a JSON array of 4 to 6 short sub-topic labels (1-4 words each).', [{ role: 'user', content: `Mind map path: ${context}\nSuggest sub-topics of "${label}" for a student.` }])
     return (parseJSON<string[]>(r.text) || []).map(String).filter(Boolean)
   }
 
-  // ---- AI draft + append
+  // ---- AI content landing in the vault
   const draft = (title: string, blocks: Block[]) => {
     const n: Note = { id: uid('n'), title, parentId: null, blocks, tags: ['ai-draft'], createdAt: Date.now(), updatedAt: Date.now(), cards: [], aiDraft: true }
     setVault(v => ({ ...v, notes: [...v.notes, n] }))
-    setToast({ text: 'Saved to your vault as a draft.', action: { label: 'Open', run: () => open(n.id) } })
+    notify('Saved to your vault as a draft.', { label: 'Open', run: () => open(n.id) })
+  }
+  const insertSvg = async (svg: string, name: string) => {
+    const fid = uid('f'), blob = new Blob([svg], { type: 'image/svg+xml' }), fname = name.replace(/[^\w .-]/g, '').slice(0, 40) + '.svg'
+    await putFile(fid, blob)
+    patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), block('file', fname, { file: { id: fid, name: fname, mime: 'image/svg+xml', size: blob.size } }), block('p')] }))
+    setView('note'); notify('Diagram added to your note.')
   }
 
   // ---- import
@@ -155,25 +180,32 @@ export default function App() {
     const added: Note[] = []
     for (const f of Array.from(files)) {
       if (!/\.(md|markdown|txt)$/i.test(f.name)) continue
-      let text = await f.text(); text = text.replace(/^---[\s\S]*?---\n/, '')
-      const blocks = textToBlocks(text.replace(/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/g, '$1'))
-      added.push({ id: uid('n'), title: f.name.replace(/\.[^.]+$/, ''), parentId: null, blocks, tags: [], createdAt: Date.now(), updatedAt: Date.now(), cards: [] })
+      const d = parseDraft({ id: f.name, name: f.name, text: await f.text() })
+      added.push({ id: uid('n'), title: d.title, parentId: null, blocks: d.blocks, tags: d.tags, createdAt: Date.now(), updatedAt: Date.now(), cards: [] })
     }
-    if (!added.length) return setToast({ text: 'Choose Markdown (.md) or text files.' })
-    setVault(v => ({ ...v, notes: [...v.notes, ...added] })); open(added[0].id); setToast({ text: `Imported ${added.length} note${added.length > 1 ? 's' : ''}.` })
+    if (!added.length) return notify('Choose Markdown (.md) or text files.')
+    setVault(v => ({ ...v, notes: [...v.notes, ...added] })); open(added[0].id); notify(`Imported ${added.length} note${added.length > 1 ? 's' : ''}.`)
   }
 
-  // ---- sync
+  // ---- sync (+ outside-AI inbox)
+  const takeInbox = (items: InboxItem[]) => {
+    if (!items.length) return
+    const ns: Note[] = items.map(i => { const d = parseDraft(i); return { id: uid('n'), title: d.title, parentId: null, blocks: d.blocks, tags: [...new Set([...d.tags, 'ai-draft'])], createdAt: Date.now(), updatedAt: Date.now(), cards: [], aiDraft: true } })
+    setVault(v => ({ ...v, notes: [...v.notes, ...ns] }))
+    setSettings(s => ({ ...s, inboxSeen: [...s.inboxSeen, ...items.map(i => i.id)].slice(-300) }))
+    notify(`${ns.length} note${ns.length > 1 ? 's' : ''} from an outside AI.`, { label: 'Open', run: () => open(ns[0].id) })
+  }
   const runSync = useCallback(async (interactive = false) => {
     const s = settingsRef.current; if (s.syncMode !== 'drive' || syncing.current) return
     const cid = ENV_CLIENT_ID || s.googleClientId; if (!cid) return setStatus('Setup needed')
     syncing.current = true; setStatus('Syncing')
     try {
-      if (!driveConnected()) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid) }
-      const r = await syncVault(vaultRef.current, s.driveFolder, s.conflict, lastSync.current, cid)
+      if (!driveConnected()) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid, true, s.externalAI) }
+      const r = await syncVault(vaultRef.current, s.driveFolder, s.conflict, lastSync.current, cid, s.externalAI, s.inboxSeen)
       lastSync.current = Date.now()
       if (r.changed) setVault(merge(vaultRef.current, r.vault, 'latest', 0).vault)
       if (r.conflicts.length) setConflicts(r.conflicts)
+      takeInbox(r.inbox)
       setStatus('Synced')
     } catch { setStatus(navigator.onLine ? 'Sync error' : 'Offline') } finally { syncing.current = false }
   }, [])
@@ -187,12 +219,12 @@ export default function App() {
     const t = setInterval(() => runSync(false), settings.syncInterval * 1000)
     return () => clearInterval(t)
   }, [settings.syncMode, settings.syncInterval])
-  useEffect(() => { const f = () => setStatus(s => s === 'Offline' ? 'Reconnect' : s); addEventListener('online', f); addEventListener('offline', () => setStatus('Offline')); return () => removeEventListener('online', f) }, [])
+  useEffect(() => { const f = () => setStatus(s => s === 'Offline' ? 'Reconnect' : s), g = () => setStatus('Offline'); addEventListener('online', f); addEventListener('offline', g); return () => { removeEventListener('online', f); removeEventListener('offline', g) } }, [])
 
   // ---- shortcuts
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
       if (key === 'k') { e.preventDefault(); setPalette(p => p === 'cmd' ? null : 'cmd') }
       else if (key === 'p') { e.preventDefault(); setPalette(p => p === 'switch' ? null : 'switch') }
@@ -203,15 +235,18 @@ export default function App() {
   const commands = useMemo(() => [
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
-    { group: 'Create', label: 'Add equation to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
+    { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
+    { group: 'Create', label: 'Add equation block to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
     { group: 'Create', label: 'Add dropdown to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('toggle', '', { open: true, body: '' })] })) } },
-    { group: 'View', label: 'Open mind map', run: showMap },
+    { group: 'View', label: 'Open this note’s mind map', run: showMap },
     { group: 'View', label: 'Back to note', run: () => setView('note') },
     { group: 'View', label: 'Toggle sidebar', run: () => setSidebar(s => !s) },
     { group: 'View', label: 'Toggle tutor panel', run: () => setDrawer(d => !d) },
     { group: 'Vault', label: 'Share or export this note', run: () => setModal('share') },
     { group: 'Vault', label: 'Import Markdown files', run: () => importRef.current?.click() },
     { group: 'Vault', label: 'Sync now', run: () => runSync(true) },
+    ...vault.maps.map(m => ({ group: 'Maps', label: 'Map: ' + m.title, run: () => openMapId(m.id) })),
     { group: 'App', label: 'Settings', run: () => setModal('settings') },
     { group: 'App', label: 'AI keys and models', run: () => setModal('settings') },
     { group: 'App', label: 'Run setup again', run: () => setSetup(true) },
@@ -220,20 +255,32 @@ export default function App() {
 
   // ---- sidebar tree
   const children = (pid: string | null) => vault.notes.filter(n => (n.parentId ?? null) === pid && (pid !== null || !n.parentId || !vault.notes.some(x => x.id === n.parentId)))
-  const Item = ({ n, depth }: { n: Note; depth: number }) => {
+  const TreeRow = ({ n, depth }: { n: Note; depth: number }) => {
     const kids = vault.notes.filter(x => x.parentId === n.id), shut = collapsed[n.id]
+    const lp = useLongPress((x, y) => setCtx({ x, y, kind: 'note', id: n.id }))
     return <>
-      <div className={'tree-item ' + (n.id === activeId ? 'sel' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable
+      <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable {...lp}
         onDragStart={() => setDragId(n.id)} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (dragId && dragId !== n.id) reparent(dragId, n.id); setDragId(null) }}
-        onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, id: n.id }) }}>
+        onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
         <FileText size={14} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
-        <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, id: n.id }) }}><MoreHorizontal size={14} /></button>
+        <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
       </div>
-      {!shut && kids.map(k => <Item key={k.id} n={k} depth={depth + 1} />)}
+      {!shut && kids.map(k => <TreeRow key={k.id} n={k} depth={depth + 1} />)}
     </>
   }
-  const ctxItems = (id: string): MenuItem[] => [
+  const ctxItems = (kind: 'note' | 'map' | 'more', id: string): MenuItem[] => kind === 'map' ? [
+    { label: 'Open', icon: <Network size={15} />, onClick: () => openMapId(id) },
+    { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { const m = vault.maps.find(x => x.id === id)!; const t = prompt('Map name', m.title); if (t?.trim()) patchMap({ ...m, title: t.trim(), updatedAt: Date.now() }) } },
+    { label: 'Duplicate', icon: <Copy size={15} />, onClick: () => { const m = vault.maps.find(x => x.id === id)!; addMap({ ...m, id: uid('m'), title: m.title + ' copy', updatedAt: Date.now() }) } },
+    { divider: true, label: '' },
+    { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onClick: () => deleteMap(id) },
+  ] : kind === 'more' ? [
+    { label: 'Search and commands', icon: <Search size={15} />, onClick: () => setPalette('cmd') },
+    { label: 'Share or export', icon: <Share2 size={15} />, onClick: () => setModal('share') },
+    { label: 'Help', icon: <CircleHelp size={15} />, onClick: () => setModal('help') },
+    { label: 'Settings', icon: <Cog size={15} />, onClick: () => setModal('settings') },
+  ] : [
     { label: 'Open', icon: <FileText size={15} />, onClick: () => open(id) },
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
@@ -249,67 +296,88 @@ export default function App() {
   return (
     <div className="app">
       <header>
-        <button className="icon" onClick={() => setSidebar(s => !s)} title="Sidebar"><PanelLeft size={18} /></button>
-        <div className="crumbs">{crumbs.map((c, i) => <span key={c.id}>{i > 0 && <ChevronRight size={12} />}<button onClick={() => open(c.id)}>{c.title || 'Untitled'}</button></span>)}</div>
-        <div className="viewtabs"><button className={view === 'note' ? 'on' : ''} onClick={() => setView('note')}><FileText size={14} /> Note</button><button className={view === 'map' ? 'on' : ''} onClick={showMap}><Network size={14} /> Mind map</button></div>
+        <button className="icon" onClick={() => { setSidebar(s => !s); if (compact) setDrawer(false) }} title="Sidebar"><PanelLeft size={18} /></button>
+        <div className="crumbs">{inMap ? <span><button onClick={() => setView('note')}>{note.title || 'Untitled'}</button><ChevronRight size={12} /><button>{map!.title}</button></span> : crumbs.map((c, i) => <span key={c.id}>{i > 0 && <ChevronRight size={12} />}<button onClick={() => open(c.id)}>{c.title || 'Untitled'}</button></span>)}</div>
+        <div className="viewtabs"><button className={!inMap ? 'on' : ''} onClick={() => setView('note')}><FileText size={14} /> <span>Note</span></button><button className={inMap ? 'on' : ''} onClick={() => map ? setView('map') : showMap()}><Network size={14} /> <span>Map</span></button></div>
         <div className="spacer" />
         <button className="pill" onClick={() => settings.syncMode === 'drive' ? runSync(true) : setModal('settings')} title={settings.syncMode === 'drive' ? 'Click to sync now' : 'Saved on this device'}>
-          {status === 'Syncing' ? <Loader2 size={13} className="spin" /> : online ? <Cloud size={13} /> : <CloudOff size={13} />} {settings.syncMode === 'drive' ? status : 'Saved on device'}
+          {status === 'Syncing' ? <Loader2 size={13} className="spin" /> : online ? <Cloud size={13} /> : <CloudOff size={13} />}{!narrow && <> {settings.syncMode === 'drive' ? status : 'Saved on device'}</>}
         </button>
-        <button className="icon" onClick={() => setPalette('cmd')} title="Search and commands (⌘K)"><Search size={17} /></button>
-        <button className="icon" onClick={() => setModal('share')} title="Share or export"><Share2 size={17} /></button>
-        <button className="icon" onClick={() => setModal('help')} title="Help"><CircleHelp size={17} /></button>
-        <button className="icon" onClick={() => setModal('settings')} title="Settings"><Cog size={17} /></button>
-        <button className="icon" onClick={() => setDrawer(d => !d)} title="Tutor and study tools"><PanelRight size={18} /></button>
+        {narrow
+          ? <button className="icon" onClick={e => setCtx({ x: e.clientX - 160, y: e.clientY + 10, kind: 'more', id: '' })}><MoreVertical size={18} /></button>
+          : <>
+            <button className="icon" onClick={() => setPalette('cmd')} title="Search and commands (⌘K)"><Search size={17} /></button>
+            <button className="icon" onClick={() => setModal('share')} title="Share or export"><Share2 size={17} /></button>
+            <button className="icon" onClick={() => setModal('help')} title="Help"><CircleHelp size={17} /></button>
+            <button className="icon" onClick={() => setModal('settings')} title="Settings"><Cog size={17} /></button></>}
+        <button className="icon" onClick={() => { setDrawer(d => !d); if (compact) setSidebar(false) }} title="Tutor and study tools"><PanelRight size={18} /></button>
       </header>
       <div className="body">
+        {compact && (sidebar || drawer) && <div className="backdrop" onClick={() => { setSidebar(false); setDrawer(false) }} />}
         {sidebar && (
           <aside className="sidebar">
             <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div>
               <button className="icon" title="New note" onClick={() => newNote(null)}><Plus size={17} /></button></div>
             <div className="tree" onDragOver={e => e.preventDefault()} onDrop={() => { if (dragId) reparent(dragId, null); setDragId(null) }}>
-              {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
-                : children(null).map(n => <Item key={n.id} n={n} depth={0} />)}
-              {!vault.notes.length && <div className="empty">No notes</div>}
+              <div className="sec">Notes</div>
+              {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
+                : children(null).map(n => <TreeRow key={n.id} n={n} depth={0} />)}
+              <div className="sec">Mind maps <button className="icon" title="New mind map" onClick={() => setModal('newmap')}><Plus size={14} /></button></div>
+              {vault.maps.filter(m => !query || m.title.toLowerCase().includes(query.toLowerCase())).map(m => (
+                <div key={m.id} className={'tree-item ' + (inMap && m.id === activeMapId ? 'sel' : '')} onClick={() => openMapId(m.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'map', id: m.id }) }}>
+                  <Network size={14} /><span className="t">{m.title || 'Untitled map'}</span>
+                  <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'map', id: m.id }) }}><MoreHorizontal size={14} /></button>
+                </div>))}
+              {!vault.maps.length && <div className="empty small">One map per subject. Tap + to start.</div>}
             </div>
             <div className="side-bot"><button onClick={() => importRef.current?.click()}><FolderInput size={14} /> Import Markdown</button><button onClick={() => newNote(null)}><Plus size={14} /> New note</button></div>
             <input ref={importRef} type="file" accept=".md,.markdown,.txt" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
           </aside>
         )}
         <main>
-          {view === 'note' || !map
-            ? <div className="scroll"><div className="page">
-              <Editor key={note.id} note={note} notes={vault.notes}
+          {inMap
+            ? <>
+              <div className="map-head"><input className="map-title" value={map!.title} onChange={e => patchMap({ ...map!, title: e.target.value, updatedAt: Date.now() })} placeholder="Map name" />
+                {map!.noteId && vault.notes.some(n => n.id === map!.noteId) && <button className="btn" onClick={() => open(map!.noteId!)}><FileText size={14} /> Open note</button>}</div>
+              <MapCanvas key={map!.id} map={map!} notes={vault.notes} ownerId={map!.noteId} aiOn={aiReady(settings)} onChange={patchMap} onOpenNote={open}
+                onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onRegenerate={map!.noteId ? rebuildMap : undefined} />
+            </>
+            : <div className="scroll"><div className="page">
+              <Editor key={note.id} note={note} notes={vault.notes} maps={vault.maps}
                 onChange={blocks => patchNote(note.id, () => ({ blocks }))}
                 onTitle={title => patchNote(note.id, () => ({ title }))}
-                onOpenNote={open} onCreateNote={createNote} onOpenMap={showMap} />
+                onOpenNote={open} onCreateNote={createNote} onOpenMap={openMapId}
+                onNewMap={k => addMap(k === 'note' ? seedMap(note, vault.notes) : BLANK_MAP(note.title ? note.title + ' map' : 'New map', note.id), false)}
+                onAIDiagram={() => setModal('diagram')} />
               <div className="meta">Edited {timeAgo(note.updatedAt)} · {note.blocks.reduce((s, b) => s + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0)} words</div>
-            </div></div>
-            : <MapCanvas key={map.id} map={map} notes={vault.notes} ownerId={note.id} aiOn={aiReady(settings)} onChange={patchMap} onOpenNote={open}
-              onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onRegenerate={rebuildMap} />}
+            </div></div>}
         </main>
         {drawer && (
           <aside className="drawer">
-            <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} onSettings={setSettings} openSettings={() => setModal('settings')}
-              tab={drawerTab} setTab={setDrawerTab} openMap={showMap}
+            <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
+              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
-              onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })) }}
+              onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
               onDraft={draft} />
           </aside>
         )}
       </div>
 
-      {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.id)} close={() => setCtx(null)} />}
+      {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.kind, ctx.id)} close={() => setCtx(null)} />}
       {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)}
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
+      {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} openSettings={() => setModal('settings')} />}
+      {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}
+        onBlank={t => { addMap(BLANK_MAP(t)); setModal(null) }}
+        onFromNote={id => { const n = vault.notes.find(x => x.id === id)!; addMap(seedMap(n, vault.notes)); setModal(null) }}
+        onAI={async t => { addMap(await genMindmap(askAI, t, '')); setModal(null) }} />}
       {palette && <Palette mode={palette} notes={vault.notes} commands={commands} onOpen={open} onClose={() => setPalette(null)} />}
       {conflicts.length > 0 && <ConflictDialog conflicts={conflicts} onClose={() => setConflicts([])}
         onResolve={(id, blocks, title) => { patchNote(id, () => ({ blocks, title })); setConflicts(c => c.filter(x => x.id !== id)) }} />}
       {setup && <SetupWizard s={settings} onChange={setSettings} onDone={() => { markSetupDone(); setSetup(false); if (settings.syncMode === 'drive') runSync(true) }} />}
-      {toast && <div className="toast">{toast.text}{toast.action && <button onClick={() => { toast.action!.run(); setToast(null) }}>{toast.action.label}</button>}</div>}
+      {toast && <div className="toast"><span>{toast.text}</span>{toast.action && <button className="act" onClick={() => { toast.action!.run(); setToast(null) }}>{toast.action.label}</button>}<button className="x" aria-label="Dismiss" onClick={() => setToast(null)}><X size={14} /></button></div>}
     </div>
   )
 }
-void Check; void Sigma

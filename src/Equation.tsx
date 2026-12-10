@@ -32,9 +32,9 @@ const GROUPS: { name: string; items: Tpl[] }[] = [
   ].map(([show, tex]) => ({ label: show, tex: tex + ' ', show })) },
 ]
 
-export function EquationBlock({ latex, onChange }: { latex: string; onChange: (l: string) => void }) {
+export function EquationBlock({ latex, onChange, alwaysBar = false, autoFocus = false, size }: { latex: string; onChange: (l: string) => void; alwaysBar?: boolean; autoFocus?: boolean; size?: number }) {
   const ref = useRef<MathfieldElement>(null)
-  const [focus, setFocus] = useState(false)
+  const [focus, setFocus] = useState(alwaysBar)
   const [tab, setTab] = useState(0)
   const hold = useRef<number | undefined>(undefined)
 
@@ -42,9 +42,10 @@ export function EquationBlock({ latex, onChange }: { latex: string; onChange: (l
     const mf = ref.current; if (!mf) return
     mf.mathVirtualKeyboardPolicy = 'manual'
     if (mf.value !== latex) mf.value = latex
+    if (autoFocus) setTimeout(() => mf.focus(), 30)
     const onInput = () => onChange(mf.value)
     const onIn = () => { clearTimeout(hold.current); setFocus(true) }
-    const onOut = () => { hold.current = window.setTimeout(() => setFocus(false), 180) }
+    const onOut = () => { if (!alwaysBar) hold.current = window.setTimeout(() => setFocus(false), 180) }
     mf.addEventListener('input', onInput); mf.addEventListener('focusin', onIn); mf.addEventListener('focusout', onOut)
     return () => { mf.removeEventListener('input', onInput); mf.removeEventListener('focusin', onIn); mf.removeEventListener('focusout', onOut) }
   }, [])
@@ -65,12 +66,40 @@ export function EquationBlock({ latex, onChange }: { latex: string; onChange: (l
           </div>
         </div>
       )}
-      <math-field ref={ref as never} aria-label="Equation" />
-      {!latex && !focus && <span className="eq-hint">Click to write an equation</span>}
+      <math-field ref={ref as never} aria-label="Equation" style={size ? { fontSize: size } : undefined} />
+      {!latex && !focus && !alwaysBar && <span className="eq-hint">Click to write an equation</span>}
     </div>
   )
 }
 
 declare module 'react' {
   namespace JSX { interface IntrinsicElements { 'math-field': React.DetailedHTMLProps<React.HTMLAttributes<MathfieldElement>, MathfieldElement> } }
+}
+
+/** Static, read-only inline math used inside paragraphs and chat bubbles. */
+export function makeInlineMath(latex: string): HTMLElement {
+  const mf = document.createElement('math-field') as MathfieldElement
+  mf.readOnly = true; mf.value = latex
+  mf.setAttribute('tabindex', '-1')
+  return mf
+}
+export function InlineMath({ latex, display }: { latex: string; display?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  useEffect(() => { const el = ref.current; if (!el) return; el.innerHTML = ''; const m = makeInlineMath(latex); if (display) m.style.fontSize = '1.25em'; el.appendChild(m) }, [latex, display])
+  return <span ref={ref} className={display ? 'imath display' : 'imath'} />
+}
+
+/** Floating editor for a single inline equation. */
+export function MathPopover({ latex, anchor, onChange, onClose, onDelete }: { latex: string; anchor: DOMRect; onChange: (l: string) => void; onClose: () => void; onDelete: () => void }) {
+  const w = Math.min(560, innerWidth - 16)
+  const left = Math.max(8, Math.min(anchor.left, innerWidth - w - 8))
+  const top = anchor.bottom + 8 + 260 > innerHeight ? Math.max(8, anchor.top - 270) : anchor.bottom + 8
+  return (
+    <div className="mpop-wrap" onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}>
+      <div className="mpop" style={{ left, top, width: w }}>
+        <EquationBlock latex={latex} onChange={onChange} alwaysBar autoFocus size={22} />
+        <div className="mpop-foot"><button className="btn" onClick={onDelete}>Remove</button><button className="primary" onClick={onClose}>Done</button></div>
+      </div>
+    </div>
+  )
 }

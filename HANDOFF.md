@@ -12,6 +12,9 @@ State as of the v2 rewrite. Everything listed under "Working" was exercised in a
 - `src/drive.ts` Google Identity Services token flow + Drive REST sync of `onyx-vault.json`, merge logic.
 - `src/Studio.tsx` tutor chat, flashcards, summaries, audio overview. `src/Settings.tsx`, `src/Setup.tsx`, `src/Dialogs.tsx`, `src/App.tsx`.
 
+## Added in v2.1
+Inline math (`$latex$` stored, chips in editor, popover editor, Ctrl/Cmd+M), `/` menu never writes the slash, h3 headings, markdown-aware chat (headings, bold, equations, SVG), file uploads to the tutor (PDF, DOCX, text, images), AI diagrams (illustration / flowchart / mind map), multiple separate mind maps with arrows and edge labels, clear chat (undo), chat download behind a notification button, outside-AI inbox via Drive `ai-drafts` folder (+ `AGENTS.md`), PWA manifest, touch long-press menus, pinch zoom on maps. Mock-AI browser tests passed; real providers and Google still untested.
+
 ## Known gaps / next priorities
 1. **Test with real keys**: each provider's request shape, Test connection, and the fallback chain. Default model ids may need updating.
 2. **Test Google sign-in/sync** with a real Client ID. Token expires after ~1h and silent re-auth needs a popup, so the status pill shows "Reconnect" and the user clicks it. Consider a refresh approach.

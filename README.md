@@ -21,6 +21,9 @@ npm run build    # outputs dist/
 - **Google Drive sync.** Guided sign-in (Google Identity Services, `drive.file` scope). Syncs one file, `onyx-vault.json`, in a Drive folder you name. Interval 15s/30s/60s/5m/manual, debounced sync after edits, runs in the background. Conflicts: keep latest (old version saved to history) or a side-by-side chooser (keep mine / theirs / both / edit).
 - **Command palette** `Ctrl/Cmd+K`, **quick switcher** `Ctrl/Cmd+P`, share/export (Markdown, print/PDF, whole-vault backup), Markdown import.
 
+- **Outside AIs.** Settings -> Outside AI: assistants with Google Drive access save `.md`/Google Docs into `ONYX/ai-drafts`; ONYX imports them as drafts on sync (asks for read-only Drive scope).
+- **Install as an app** on iPad/iPhone (Share -> Add to Home Screen), Android, Windows and Mac (browser Install button).
+
 Data is stored in the browser (localStorage for notes, IndexedDB for attachments).
 
 ## Google sign-in setup (free, no billing)

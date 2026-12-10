@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkles, Trash2, GitBranchPlus, CornerDownRight, Loader2 } from 'lucide-react'
+import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkles, Trash2, GitBranchPlus, CornerDownRight, Loader2, MoveRight } from 'lucide-react'
 import type { MapEdge, MapNode, MindMap, Note } from './types'
 import { uid } from './store'
 import { ContextMenu, NotePicker } from './ui'
@@ -9,12 +9,12 @@ const wOf = (n: MapNode, root: boolean) => Math.max(root ? 130 : 96, n.label.len
 const H = 40
 
 interface Props {
-  map: MindMap; notes: Note[]; ownerId: string; aiOn: boolean
+  map: MindMap; notes: Note[]; ownerId?: string; aiOn: boolean
   onChange: (m: MindMap) => void
   onOpenNote: (id: string) => void
   onCreateNote: (title: string, parentNoteId: string) => Promise<Note>
   onExpand: (label: string, context: string) => Promise<string[]>
-  onRegenerate: () => Promise<void>
+  onRegenerate?: () => Promise<void>
 }
 
 export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onCreateNote, onExpand, onRegenerate }: Props) {
@@ -25,6 +25,8 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
   const [picker, setPicker] = useState(false)
   const [busy, setBusy] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
+  const ptrs = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<null | { d: number; k: number; cx: number; cy: number; vx: number; vy: number }>(null)
   const drag = useRef<null | { kind: 'pan' | 'node' | 'edge'; id?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean }>(null)
   const mapRef = useRef(map); mapRef.current = map
   const viewRef = useRef(view); viewRef.current = view
@@ -79,7 +81,7 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
     if (kind === 'pan') { setSel(null); setPicker(false); setEdit(null) }
   }
   const moveEv = (e: React.PointerEvent) => {
-    const d = drag.current; if (!d) return
+    const d = drag.current; if (!d || pinch.current) return
     if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 3) d.moved = true
     const m = mapRef.current
     if (d.kind === 'pan') setView(v => ({ ...v, x: d.ox + e.clientX - d.sx, y: d.oy + e.clientY - d.sy }))
@@ -124,7 +126,7 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
       const pn = node(inc.from); if (pn?.noteId) return pn.noteId
       cur = inc.from
     }
-    return ownerId
+    return ownerId || ''
   }
   const openPage = async () => {
     if (!selNode) return
@@ -170,7 +172,12 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
   const edgePath = (e: MapEdge) => {
     const a = node(e.from), b = node(e.to); if (!a || !b) return null
     const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, cx = mx + e.bx * 2, cy = my + e.by * 2
-    return { d: `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`, hx: mx + e.bx, hy: my + e.by }
+    let ex = b.x, ey = b.y
+    if (map.directed) {
+      const dx = cx - b.x || 0.001, dy = cy - b.y || 0.001, hw = wOf(b, false) / 2 + 5, hh = H / 2 + 5
+      const t = Math.min(hw / Math.abs(dx), hh / Math.abs(dy)); ex = b.x + dx * t; ey = b.y + dy * t
+    }
+    return { d: `M${a.x},${a.y} Q${cx},${cy} ${ex},${ey}`, hx: mx + e.bx, hy: my + e.by }
   }
   const empty = map.nodes.length <= 1
 
@@ -186,11 +193,13 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
           {aiOn && <button onClick={expand} disabled={!selNode || busy}>{busy ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />} Expand</button>}
           <button className="danger" onClick={remove} disabled={!sel || selNode?.id === rootId}><Trash2 size={15} /></button>
         </div>
+        {sel?.t === 'e' && <input className="edge-label" placeholder="Label this line…" value={map.edges.find(x => x.id === sel.id)?.label || ''} onChange={ev => commit(map.nodes, map.edges.map(x => x.id === sel.id ? { ...x, label: ev.target.value } : x))} />}
         {selNode && <div className="swatches">{COLORS.map(c => <button key={c} style={{ background: c, outline: selNode.color === c ? '2px solid #fff' : 'none' }} onClick={() => commit(map.nodes.map(n => n.id === selNode.id ? { ...n, color: c } : n))} />)}</div>}
         <div className="grp right">
           <button onClick={() => { const p = world({ clientX: svg.current!.getBoundingClientRect().left + 200, clientY: svg.current!.getBoundingClientRect().top + 120 }); const n = addNode('New idea', Math.round(p.x), Math.round(p.y)); setSel({ t: 'n', id: n.id }); setEdit(n.id) }}><Plus size={15} /> Idea</button>
           <button onClick={layout} title="Tidy layout"><LayoutDashboard size={15} /> Tidy</button>
-          <button onClick={onRegenerate} title="Rebuild from note"><Sparkles size={15} /> Rebuild</button>
+          <button onClick={() => onChange({ ...map, directed: !map.directed, updatedAt: Date.now() })} className={map.directed ? 'on' : ''} title="Show arrows"><MoveRight size={15} /> Arrows</button>
+          {onRegenerate && <button onClick={onRegenerate} title="Rebuild from note"><Sparkles size={15} /> Rebuild</button>}
           <button className="icon" onClick={() => setView(v => ({ ...v, k: Math.max(0.25, v.k / 1.2) }))}><Minus size={15} /></button>
           <button className="icon" onClick={() => setView(v => ({ ...v, k: Math.min(2.5, v.k * 1.2) }))}><Plus size={15} /></button>
           <button className="icon" onClick={() => fit()} title="Fit to screen"><Maximize size={15} /></button>
@@ -202,16 +211,21 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
           onCreate={async t => { const n = await onCreateNote(t, ancestorNote(selNode.id)); commit(map.nodes.map(x => x.id === selNode.id ? { ...x, noteId: n.id } : x)); setPicker(false) }} /></div>
       )}
       <svg ref={svg} className="mapsvg" tabIndex={0} onKeyDown={key} onPointerMove={moveEv} onPointerUp={up} onPointerCancel={up}
+        onPointerDownCapture={e => { ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; const r = svg.current!.getBoundingClientRect(), v = viewRef.current; pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k, cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, vx: v.x, vy: v.y }; drag.current = null } }}
+        onPointerMoveCapture={e => { if (!ptrs.current.has(e.pointerId)) return; ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); const pc = pinch.current; if (pc && ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; const k = Math.min(2.5, Math.max(0.25, pc.k * Math.hypot(a.x - b.x, a.y - b.y) / pc.d)); setView({ k, x: pc.cx - ((pc.cx - pc.vx) / pc.k) * k, y: pc.cy - ((pc.cy - pc.vy) / pc.k) * k }) } }}
+        onPointerUpCapture={e => { ptrs.current.delete(e.pointerId); if (ptrs.current.size < 2) pinch.current = null }}
+        onPointerCancelCapture={e => { ptrs.current.delete(e.pointerId); pinch.current = null }}
         onPointerDown={e => down(e, 'pan')}
         onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }) }}
         onDoubleClick={e => { if (e.target === svg.current) { const w = world(e); const n = addNode('New idea', Math.round(w.x), Math.round(w.y)); setSel({ t: 'n', id: n.id }); setEdit(n.id) } }}>
-        <defs><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--grid)" /></pattern></defs>
+        <defs><marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--accent)" /></marker><pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="var(--grid)" /></pattern></defs>
         <rect width="100%" height="100%" fill="url(#dots)" />
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {map.edges.map(e => { const p = edgePath(e); if (!p) return null; const on = sel?.t === 'e' && sel.id === e.id; const col = node(e.to)?.color || 'var(--accent)'
             return <g key={e.id}>
               <path d={p.d} className="edge-hit" onPointerDown={ev => down(ev, 'edge', e.id)} />
-              <path d={p.d} className={'edge ' + (on ? 'on' : '')} style={{ stroke: col }} />
+              <path d={p.d} className={'edge ' + (on ? 'on' : '')} style={{ stroke: col }} markerEnd={map.directed ? 'url(#arrow)' : undefined} />
+              {e.label && <text x={p.hx} y={p.hy - 10} textAnchor="middle" className="elabel">{e.label}</text>}
               <circle cx={p.hx} cy={p.hy} r={on ? 7 : 5} className={'handle ' + (on ? 'on' : '')} onPointerDown={ev => down(ev, 'edge', e.id)} onDoubleClick={ev => { ev.stopPropagation(); commit(map.nodes, map.edges.map(x => x.id === e.id ? { ...x, bx: 0, by: 0 } : x)) }}><title>Drag to bend · double-click to straighten</title></circle>
             </g> })}
           {map.nodes.map(n => {

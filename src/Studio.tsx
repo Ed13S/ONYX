@@ -1,21 +1,26 @@
 import { useEffect, useRef, useState } from 'react'
-import { BookOpen, Check, ChevronDown, Download, FilePlus, GraduationCap, Headphones, Layers, Loader2, Network, Play, Send, Settings as Cog, Sparkles, Square, FileText, RotateCcw } from 'lucide-react'
+import { BookOpen, Check, ChevronDown, Download, FileText, GraduationCap, Headphones, Layers, Loader2, Network, Paperclip, Play, RotateCcw, Send, Settings as Cog, Sparkles, Square, Trash2, X } from 'lucide-react'
 import type { Block, Card, Note, Settings } from './types'
-import { aiReady, localTutor, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
-import { blocksToText, noteText, textToBlocks, uid } from './store'
+import { aiReady, localTutor, NOTE_WRITER, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
+import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
+import { Md } from './Md'
+import { attachmentPrompt, extract, type Attachment } from './extract'
 
 export type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
+export type Notify = (text: string, action?: { label: string; run: () => void }) => void
 interface Props {
-  note: Note; notes: Note[]; settings: Settings; ask: Ask
+  note: Note; notes: Note[]; settings: Settings; ask: Ask; notify: Notify
   onSettings: (s: Settings) => void; openSettings: () => void
   onCards: (cards: Card[]) => void
   onAppend: (blocks: Block[]) => void
   onDraft: (title: string, blocks: Block[]) => void
+  onSvg: (svg: string, name: string) => void
+  onAIDiagram: () => void
   openMap: () => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
 }
-type Chat = { role: 'user' | 'assistant'; content: string; meta?: string; pivot?: boolean }
+type Chat = { role: 'user' | 'assistant'; content: string; display?: string; files?: string[]; images?: { mime: string; data: string }[]; meta?: string; pivot?: boolean }
 
 export function Studio(p: Props) {
   return (
@@ -29,64 +34,92 @@ export function Studio(p: Props) {
   )
 }
 
-function ChatPane({ note, settings, ask, onSettings, openSettings, onAppend, onDraft }: Props) {
+function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg }: Props) {
   const store = useRef<Record<string, Chat[]>>({})
   const [, force] = useState(0)
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
-  const end = useRef<HTMLDivElement>(null)
+  const [atts, setAtts] = useState<Attachment[]>([]), [reading, setReading] = useState(false)
+  const end = useRef<HTMLDivElement>(null), pick = useRef<HTMLInputElement>(null)
   const msgs = store.current[note.id] || []
   const ready = aiReady(settings)
   const provs = usableProviders(settings)
   useEffect(() => { end.current?.scrollIntoView({ block: 'end' }) }, [msgs.length, busy, note.id])
 
+  const addFiles = async (files: FileList | File[]) => {
+    setReading(true)
+    const got = await Promise.all(Array.from(files).map(extract))
+    setAtts(a => [...a, ...got]); setReading(false)
+    const bad = got.filter(g => g.kind === 'unsupported'); if (bad.length) notify(`Can’t read ${bad.map(b => b.name).join(', ')}. PDF, Word, text and images work.`)
+  }
+
   const send = async (text: string) => {
-    if (!text.trim() || busy) return
-    const hist = [...msgs, { role: 'user' as const, content: text }]
-    store.current[note.id] = hist; setQ(''); force(x => x + 1)
+    if ((!text.trim() && !atts.length) || busy) return
+    const usable = atts.filter(a => a.kind !== 'unsupported')
+    const content = text.trim() + attachmentPrompt(usable)
+    const images = usable.filter(a => a.kind === 'image').map(a => ({ mime: a.mime, data: a.data! }))
+    const hist: Chat[] = [...msgs, { role: 'user', content: content || 'Please look at the attached file.', display: text.trim(), files: usable.map(a => a.name), images }]
+    store.current[note.id] = hist; setQ(''); setAtts([]); force(x => x + 1)
     if (!ready) { store.current[note.id] = [...hist, { role: 'assistant', content: localTutor(noteText(note), text) }]; force(x => x + 1); return }
     setBusy(true)
     try {
-      const sys = TUTOR + `\n\nThe student's current note, "${note.title}":\n"""\n${noteText(note).slice(0, 12000)}\n"""`
-      const r = await ask(sys, hist.slice(-12).map(m => ({ role: m.role, content: m.content })))
+      const sys = TUTOR + (usable.length ? '\n\n' + NOTE_WRITER : '') + `\n\nThe student's open note, "${note.title}":\n"""\n${noteText(note).slice(0, usable.length ? 6000 : 12000)}\n"""`
+      const api: Msg[] = hist.slice(-10).map((m, i, arr) => ({ role: m.role, content: m.content, ...(m.images?.length && i >= arr.length - 2 ? { images: m.images } : {}) }))
+      const r = await ask(sys, api)
       store.current[note.id] = [...hist, { role: 'assistant', content: r.text, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
     } catch (e) {
       store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t reach an AI provider. ' + (e as Error).message.replace('NO_PROVIDER', 'None is set up.') }]
     }
     setBusy(false); force(x => x + 1)
   }
-  const exportChat = () => {
-    const t = `# Chat — ${note.title}\n\n` + msgs.map(m => `**${m.role === 'user' ? 'You' : 'ONYX'}:** ${m.content}`).join('\n\n') + '\n\n---\n\n## Note\n\n' + noteText(note)
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/markdown' })); a.download = (note.title || 'chat') + '-chat.md'; a.click()
+
+  const clear = () => {
+    const old = store.current[note.id]; store.current[note.id] = []; setAtts([]); force(x => x + 1)
+    notify('Chat cleared', { label: 'Undo', run: () => { store.current[note.id] = old; force(x => x + 1) } })
   }
-  const chips = ['Explain this simply', 'Give me a worked example', 'Quiz me', 'What are the key points?']
+  const exportChat = () => {
+    const t = `# Chat: ${note.title}\n\n` + msgs.map(m => `**${m.role === 'user' ? 'You' : 'ONYX'}:** ${m.display ?? m.content}`).join('\n\n') + '\n\n---\n\n## Note\n\n' + noteText(note)
+    const name = (note.title || 'chat').replace(/[^\w .-]/g, '') + '-chat.md'
+    notify(`“${name}” is ready`, { label: 'Download', run: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/markdown' })); a.download = name; a.click() } })
+  }
+  const chips = atts.length
+    ? ['Write well-structured notes from this file', 'Summarise this file', 'Make a quiz from this file']
+    : ['Teach me this topic step by step', 'Give me a worked example', 'Quiz me', 'Draw a diagram of this']
 
   return (
-    <div className="chat">
+    <div className="chat" onDragOver={e => e.preventDefault()} onDrop={e => { if (e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       <div className="msgs">
         {!msgs.length && (
           <div className="intro"><div className="orb">✦</div><h3>Learn from “{note.title || 'this note'}”</h3>
-            <p>Ask anything. I’ll teach from your note and test you on it.</p>
-            {!ready && <button className="banner" onClick={openSettings}><Cog size={14} /> Add an AI key for full answers</button>}
-            <div className="chips">{chips.map(c => <button key={c} onClick={() => send(c)}>{c}</button>)}</div></div>
+            <p>Ask anything, attach a PDF, Word file or photo, and I’ll teach you or turn it into structured notes.</p>
+            {!ready && <button className="banner" onClick={openSettings}><Cog size={14} /> Add an AI key for full answers</button>}</div>
         )}
         {msgs.map((m, i) => (
           <div key={i} className={'msg ' + m.role}>
-            <div className="bubble">{m.content}</div>
+            <div className="bubble">
+              {m.files?.map(f => <span key={f} className="fchip"><FileText size={12} /> {f}</span>)}
+              {m.role === 'user' ? (m.display ?? m.content) : <Md text={m.content} onSvg={svg => onSvg(svg, 'diagram')} />}
+            </div>
             {m.role === 'assistant' && i > 0 && <div className="msg-foot">
               {m.pivot && <span className="pivot" title="Primary provider failed">via {m.meta}</span>}
               <button onClick={() => onAppend(textToBlocks(m.content))}>Add to note</button>
-              <button onClick={() => onDraft('AI: ' + (msgs[i - 1]?.content || note.title).slice(0, 40), textToBlocks(m.content))}>Save as new note</button>
+              <button onClick={() => onDraft(firstHeading(m.content) || 'AI notes', textToBlocks(m.content))}>Save as new note</button>
             </div>}
           </div>
         ))}
         {busy && <div className="msg assistant"><div className="bubble typing"><Loader2 size={14} className="spin" /> Thinking…</div></div>}
         <div ref={end} />
       </div>
+      <div className="chips row">{chips.map(c => <button key={c} onClick={() => send(c)}>{c}</button>)}</div>
       <div className="composer">
-        <textarea rows={2} placeholder="Ask, or say “quiz me”…" value={q} onChange={e => setQ(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(q) } }} />
+        {(atts.length > 0 || reading) && <div className="atts">{atts.map(a => <span key={a.id} className={'fchip ' + (a.kind === 'unsupported' ? 'bad' : '')}><FileText size={12} /> {a.name}<button onClick={() => setAtts(x => x.filter(y => y.id !== a.id))}><X size={11} /></button></span>)}{reading && <Loader2 size={14} className="spin" />}</div>}
+        <textarea rows={2} placeholder={atts.length ? 'What should I do with the file?' : 'Ask, or say “quiz me”…'} value={q} onChange={e => setQ(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(q) } }}
+          onPaste={e => { if (e.clipboardData.files.length) { e.preventDefault(); addFiles(e.clipboardData.files) } }} />
         <div className="comp-foot">
-          <button className="ghost" title="Export chat" onClick={exportChat} disabled={!msgs.length}><Download size={14} /></button>
+          <input ref={pick} type="file" hidden multiple accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.py,.js,.ts,.tex,text/*" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
+          <button className="ghost" title="Attach files" onClick={() => pick.current?.click()}><Paperclip size={16} /></button>
+          <button className="ghost" title="Download chat" onClick={exportChat} disabled={!msgs.length}><Download size={16} /></button>
+          <button className="ghost" title="Clear chat" onClick={clear} disabled={!msgs.length}><Trash2 size={16} /></button>
           <div className="spacer" />
           <div className="model-wrap">
             <button className="model" onClick={() => setMenu(!menu)}>{ready ? (settings.autoSelect ? 'Auto' : provs[0].name) : 'No AI'} <ChevronDown size={13} /></button>
@@ -98,7 +131,7 @@ function ChatPane({ note, settings, ask, onSettings, openSettings, onAppend, onD
                 <button onClick={() => { setMenu(false); openSettings() }}><Cog size={13} /> Manage models & keys</button>
               </div>)}
           </div>
-          <button className="send" onClick={() => send(q)} disabled={!q.trim() || busy}><Send size={15} /></button>
+          <button className="send" onClick={() => send(q)} disabled={(!q.trim() && !atts.length) || busy}><Send size={15} /></button>
         </div>
       </div>
     </div>
@@ -115,7 +148,7 @@ function localCards(note: Note): Card[] {
   return out
 }
 
-function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setTab }: Props) {
+function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setTab, onAIDiagram }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [review, setReview] = useState(false)
@@ -127,7 +160,7 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
   const flash = () => run('cards', async () => {
     let cards: Card[] = []
     if (ready) {
-      const r = await ask('You create study flashcards. Reply with ONLY a JSON array like [{"front":"…","back":"…"}]. 8 to 14 cards, covering the most testable facts. Plain text only.', [{ role: 'user', content: `Make flashcards from this note:\n${noteText(note).slice(0, 12000)}` }])
+      const r = await ask('You create study flashcards. Reply with ONLY a JSON array like [{"front":"…","back":"…"}]. 8 to 14 cards, covering the most testable facts. Plain text; write maths as $...$.', [{ role: 'user', content: `Make flashcards from this note:\n${noteText(note).slice(0, 12000)}` }])
       cards = (parseJSON<{ front: string; back: string }[]>(r.text) || []).filter(c => c.front && c.back).map(c => ({ id: uid('c'), front: String(c.front), back: String(c.back), box: 0, due: 0 }))
     }
     if (!cards.length) cards = localCards(note)
@@ -135,7 +168,7 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
     onCards([...note.cards, ...cards])
   })
   const summary = (kind: string, prompt: string) => run(kind, async () => {
-    const r = await ask('You write excellent study notes in simple Markdown (# heading, ## subheading, - bullets, plain-text maths).', [{ role: 'user', content: `${prompt}\n\nSource note:\n${noteText(note).slice(0, 12000)}` }])
+    const r = await ask(TUTOR, [{ role: 'user', content: `${prompt}\n\nSource note:\n${noteText(note).slice(0, 12000)}` }])
     onDraft(`${kind}: ${note.title}`, textToBlocks(r.text))
   })
   const podcast = () => run('audio', async () => {
@@ -145,8 +178,9 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
 
   const tools: { k: string; icon: React.ReactNode; title: string; sub: string; ai: boolean; go: () => void }[] = [
     { k: 'map', icon: <Network size={18} />, title: 'Mind map', sub: 'Open this note as an editable diagram', ai: false, go: openMap },
+    { k: 'diagram', icon: <Sparkles size={18} />, title: 'AI diagram', sub: 'Mind map, flowchart or illustration', ai: true, go: onAIDiagram },
     { k: 'cards', icon: <Layers size={18} />, title: 'Make flashcards', sub: ready ? 'AI builds a deck from this note' : 'Built from your dropdowns and definitions', ai: false, go: flash },
-    { k: 'Cornell notes', icon: <FileText size={18} />, title: 'Cornell notes', sub: 'Cues, notes and summary', ai: true, go: () => summary('Cornell notes', 'Rewrite this as Cornell notes: a Cues column list, a Notes section, and a short Summary.') },
+    { k: 'Cornell notes', icon: <FileText size={18} />, title: 'Cornell notes', sub: 'Cues, notes and summary', ai: true, go: () => summary('Cornell notes', 'Rewrite this as Cornell notes: a "## Cues" list, a "## Notes" section with subsections, and a "## Summary".') },
     { k: 'Cheat sheet', icon: <BookOpen size={18} />, title: 'Exam cheat sheet', sub: 'Formulas and must-know facts', ai: true, go: () => summary('Cheat sheet', 'Make a one-page exam cheat sheet with key formulas and must-know facts only.') },
     { k: 'Summary', icon: <FileText size={18} />, title: 'Topic summary', sub: 'Short revision summary', ai: true, go: () => summary('Summary', 'Write a concise revision summary with headings and bullet points.') },
     { k: 'audio', icon: <Headphones size={18} />, title: 'Audio overview', sub: 'Two-host study podcast you can listen to', ai: true, go: podcast },
@@ -162,7 +196,7 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
           <span className="ic">{busy === t.k ? <Loader2 size={18} className="spin" /> : t.icon}</span><div><b>{t.title}</b><small>{t.ai && !ready ? 'Needs an AI key' : t.sub}</small></div>
         </button>
       ))}
-      <button className="tool" onClick={() => setTab('chat')}><span className="ic"><Sparkles size={18} /></span><div><b>Quiz me</b><small>Open the tutor and ask to be tested</small></div></button>
+      <button className="tool" onClick={() => setTab('chat')}><span className="ic"><Sparkles size={18} /></span><div><b>Quiz me or teach me</b><small>Open the tutor</small></div></button>
       {review && <Review note={note} onClose={() => setReview(false)} onCards={onCards} />}
       {audio && <Podcast script={audio} title={note.title} onClose={() => setAudio(null)} />}
       <p className="muted small">{notes.length} notes in your vault</p>
@@ -182,7 +216,7 @@ function Review({ note, onClose, onCards }: { note: Note; onClose: () => void; o
   return (
     <Modal title={c ? `Card ${i + 1} of ${queue.length}` : 'Done'} onClose={onClose} className="small">
       {c ? <>
-        <div className="flip" onClick={() => setFlip(!flip)}><small>{flip ? 'Answer' : 'Question'}</small><div>{flip ? c.back : c.front}</div>{!flip && <em>Tap to reveal</em>}</div>
+        <div className="flip" onClick={() => setFlip(!flip)}><small>{flip ? 'Answer' : 'Question'}</small><div><Md text={flip ? c.back : c.front} /></div>{!flip && <em>Tap to reveal</em>}</div>
         {flip ? <div className="rate"><button onClick={() => rate(0)}>Again</button><button onClick={() => rate(1)}>Good</button><button onClick={() => rate(2)}>Easy</button></div>
           : <div className="rate"><button className="primary" onClick={() => setFlip(true)}>Show answer</button></div>}
       </> : <><p>Nice work, that’s this deck for now.</p><div className="rate"><button onClick={() => setI(0)}><RotateCcw size={14} /> Go again</button><button className="primary" onClick={onClose}>Close</button></div></>}
@@ -213,4 +247,3 @@ function Podcast({ script, title, onClose }: { script: string; title: string; on
     </Modal>
   )
 }
-void FilePlus; void blocksToText

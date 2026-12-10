@@ -21,12 +21,13 @@ function loadGIS(): Promise<void> {
 export const driveConnected = () => !!token && Date.now() < tokenExp
 
 /** Opens the normal "Sign in with Google" popup. Needs only an OAuth Client ID (no billing). */
-export async function signIn(clientId: string, interactive = true): Promise<void> {
+export const signOut = () => { token = ''; tokenExp = 0 }
+export async function signIn(clientId: string, interactive = true, external = false): Promise<void> {
   await loadGIS()
   await new Promise<void>((res, rej) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: 'https://www.googleapis.com/auth/drive.file',
+      scope: 'https://www.googleapis.com/auth/drive.file' + (external ? ' https://www.googleapis.com/auth/drive.readonly' : ''),
       prompt: interactive ? 'select_account' : '',
       callback: (r: { access_token?: string; expires_in?: number; error?: string }) => {
         if (r.error || !r.access_token) return rej(new Error(r.error || 'Sign-in cancelled'))
@@ -44,27 +45,27 @@ const api = async (url: string, init: RequestInit = {}) => {
   return r
 }
 
-async function findOrCreateFolder(name: string): Promise<string> {
-  const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`)
+async function findOrCreateFolder(name: string, parent?: string): Promise<string> {
+  const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false` + (parent ? ` and '${parent}' in parents` : ''))
   const j = await (await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json()
   if (j.files?.[0]) return j.files[0].id
   const c = await (await api('https://www.googleapis.com/drive/v3/files', {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' }),
+    body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder', ...(parent ? { parents: [parent] } : {}) }),
   })).json()
   return c.id
 }
 
-async function findVaultFile(folder: string): Promise<string | null> {
-  const q = encodeURIComponent(`name='onyx-vault.json' and '${folder}' in parents and trashed=false`)
+async function findNamed(folder: string, name: string): Promise<string | null> {
+  const q = encodeURIComponent(`name='${name}' and '${folder}' in parents and trashed=false`)
   const j = await (await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`)).json()
   return j.files?.[0]?.id || null
 }
 
-async function upload(folder: string, fileId: string | null, data: string) {
+async function upload(folder: string, fileId: string | null, data: string, name = 'onyx-vault.json', mime = 'application/json') {
   const boundary = 'onyx' + Math.random().toString(36).slice(2)
-  const meta = fileId ? {} : { name: 'onyx-vault.json', parents: [folder] }
-  const body = `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${data}\r\n--${boundary}--`
+  const meta = fileId ? {} : { name, parents: [folder] }
+  const body = `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n${data}\r\n--${boundary}--`
   const url = fileId
     ? `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`
     : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart'
@@ -72,7 +73,8 @@ async function upload(folder: string, fileId: string | null, data: string) {
 }
 
 export interface Conflict { id: string; mine: Note; theirs: Note }
-export interface SyncResult { vault: Vault; conflicts: Conflict[]; changed: boolean }
+export interface InboxItem { id: string; name: string; text: string }
+export interface SyncResult { vault: Vault; conflicts: Conflict[]; changed: boolean; inbox: InboxItem[] }
 
 const sameText = (a: Note, b: Note) => JSON.stringify([a.title, a.blocks]) === JSON.stringify([b.title, b.blocks])
 
@@ -92,10 +94,10 @@ export function merge(local: Vault, remote: Vault, mode: 'latest' | 'diff', last
   return { vault: { notes: [...notes.values()], maps: [...maps.values()], savedAt: Date.now() }, conflicts }
 }
 
-export async function syncVault(local: Vault, folderName: string, mode: 'latest' | 'diff', lastSync: number, clientId: string): Promise<SyncResult> {
-  if (!driveConnected()) await signIn(clientId, false)
+export async function syncVault(local: Vault, folderName: string, mode: 'latest' | 'diff', lastSync: number, clientId: string, external = false, seen: string[] = []): Promise<SyncResult> {
+  if (!driveConnected()) await signIn(clientId, false, external)
   const folder = await findOrCreateFolder(folderName || 'ONYX')
-  const fileId = await findVaultFile(folder)
+  const fileId = await findNamed(folder, 'onyx-vault.json')
   let merged = local, conflicts: Conflict[] = []
   if (fileId) {
     const remote: Vault = await (await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`)).json()
@@ -103,5 +105,50 @@ export async function syncVault(local: Vault, folderName: string, mode: 'latest'
     merged = m.vault; conflicts = m.conflicts
   }
   await upload(folder, fileId, JSON.stringify(merged))
-  return { vault: merged, conflicts, changed: JSON.stringify(merged.notes) !== JSON.stringify(local.notes) }
+  let inbox: InboxItem[] = []
+  if (external) { try { inbox = await pullInbox(folder, seen) } catch { /* inbox is best-effort */ } }
+  return { vault: merged, conflicts, changed: JSON.stringify(merged.notes) !== JSON.stringify(local.notes), inbox }
+}
+
+export const AGENTS_MD = `# ONYX: instructions for AI assistants
+
+This Google Drive folder belongs to a student's ONYX notebook. To add notes, save files into the "ai-drafts" folder inside it.
+
+Format
+- A Markdown file (.md), or a Google Doc. One topic per file.
+- Optional frontmatter at the very top:
+  ---
+  title: Transistors as switches
+  tags: [electronics, exam]
+  ---
+- Structure with "# " (title), "## " (sections), "### " (subsections), "- " bullets and "1. " steps.
+- Write maths with LaTeX between dollar signs: $V = I R$ inline, and $$ ... $$ on its own line for a displayed equation.
+- Do not use HTML. Keep paragraphs short.
+
+What happens next
+ONYX imports each new file as a draft note the next time it syncs. The student reviews it before keeping it. Please never edit or delete onyx-vault.json.
+`
+
+async function pullInbox(folder: string, seen: string[]): Promise<InboxItem[]> {
+  const ai = await findOrCreateFolder('ai-drafts', folder)
+  if (!(await findNamed(folder, 'AGENTS.md'))) await upload(folder, null, AGENTS_MD, 'AGENTS.md', 'text/markdown')
+  const q = encodeURIComponent(`'${ai}' in parents and trashed=false`)
+  const list = (await (await api(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,size)&pageSize=40`)).json()).files || []
+  const out: InboxItem[] = []
+  for (const f of list as { id: string; name: string; mimeType: string; size?: string }[]) {
+    if (seen.includes(f.id) || out.length >= 15) continue
+    try {
+      let text = ''
+      if (f.mimeType === 'application/vnd.google-apps.document') {
+        let r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}/export?mimeType=text/markdown`, { headers: { authorization: 'Bearer ' + token } })
+        if (!r.ok) r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}/export?mimeType=text/plain`, { headers: { authorization: 'Bearer ' + token } })
+        if (!r.ok) continue; text = await r.text()
+      } else if (/^text\//.test(f.mimeType) || /\.(md|markdown|txt)$/i.test(f.name)) {
+        if (+(f.size || 0) > 400000) continue
+        text = await (await api(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`)).text()
+      } else continue
+      if (text.trim()) out.push({ id: f.id, name: f.name, text })
+    } catch { /* skip file */ }
+  }
+  return out
 }

@@ -1,4 +1,4 @@
-export type BlockType = 'p' | 'h1' | 'h2' | 'bullet' | 'todo' | 'callout' | 'equation' | 'toggle' | 'link' | 'file' | 'map'
+export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'todo' | 'callout' | 'equation' | 'toggle' | 'link' | 'file' | 'map'
 
 export interface FileMeta { id: string; name: string; mime: string; size: number }
 
@@ -30,8 +30,8 @@ export interface Note {
 }
 
 export interface MapNode { id: string; label: string; x: number; y: number; noteId?: string; color?: string }
-export interface MapEdge { id: string; from: string; to: string; bx: number; by: number }
-export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number }
+export interface MapEdge { id: string; from: string; to: string; bx: number; by: number; label?: string }
+export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number; noteId?: string; directed?: boolean }
 
 export type ProviderKind = 'openrouter' | 'openai' | 'gemini' | 'anthropic' | 'custom'
 export interface Provider { id: string; kind: ProviderKind; name: string; apiKey: string; baseUrl: string; model: string; enabled: boolean }
@@ -50,6 +50,8 @@ export interface Settings {
   usagePeriod: Usage
   usageLifetime: Usage
   usageWarn: number              // request threshold, 0 = off
+  externalAI: boolean            // pull notes that outside AIs drop in Drive/ai-drafts
+  inboxSeen: string[]
 }
 
 export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number }

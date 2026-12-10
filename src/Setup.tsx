@@ -18,7 +18,7 @@ export function SetupWizard({ s, onChange, onDone }: { s: Settings; onChange: (s
 
   const connect = async () => {
     setBusy(true); setErr('')
-    try { await signIn(clientId); setStep(2) } catch (e) { setErr((e as Error).message === 'popup_closed' ? 'Sign-in was closed.' : 'Google sign-in failed. Check the Client ID and authorised origin.') }
+    try { await signIn(clientId, true, s.externalAI); setStep(2) } catch (e) { const m = (e as Error).message; setErr(m === 'access_denied' || m === 'popup_closed' ? 'Sign-in didn’t finish. If Google said “Error 403: access_denied”, see the fix below.' : 'Google sign-in failed. Check the Client ID and authorised origin.') }
     setBusy(false)
   }
 
@@ -49,6 +49,8 @@ export function SetupWizard({ s, onChange, onDone }: { s: Settings; onChange: (s
               </ol></details>
           </>}
           {err && <p className="bad">{err}</p>}
+          <details className="guide" open={!!err}><summary>Seeing “Error 403: access_denied”?</summary>
+            <p className="muted">Your Google Cloud app is still in <b>Testing</b>, and only approved accounts can sign in. In <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noreferrer">Google Cloud → Auth Platform → Audience</a>, add the exact Google address you’re signing in with under <b>Test users</b> (or press <b>Publish app</b>), save, and try again. Also check that the Google Drive API is enabled.</p></details>
           <div className="wiz-actions"><button onClick={() => { onChange({ ...s, syncMode: 'local' }); setStep(2) }}>Skip, use this device for now</button>
             <button className="primary" disabled={!clientId || busy} onClick={connect}>{busy ? <Loader2 size={15} className="spin" /> : null} Sign in with Google</button></div>
         </>}

@@ -4,7 +4,7 @@ import type { Provider, ProviderKind, Settings, Usage } from './types'
 import { newProvider, PROVIDER_PRESETS } from './store'
 import { testProvider } from './ai'
 import { Modal } from './ui'
-import { driveConnected, signIn } from './drive'
+import { driveConnected, signIn, signOut } from './drive'
 
 export const ENV_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || ''
 export const fmt = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n)
@@ -38,7 +38,7 @@ export function ProviderCard({ p, onChange, onRemove }: { p: Provider; onChange:
 export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod }: {
   s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void
 }) {
-  const [tab, setTab] = useState<'sync' | 'ai' | 'usage' | 'keys'>('ai')
+  const [tab, setTab] = useState<'sync' | 'ai' | 'ext' | 'usage' | 'keys'>('ai')
   const [add, setAdd] = useState<ProviderKind>('openai')
   const clientId = ENV_CLIENT_ID || s.googleClientId
   const order = [...(s.chain.length ? s.chain : s.providers.map(p => p.id))]
@@ -52,7 +52,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
   return (
     <Modal title="Settings" onClose={onClose} wide>
       <div className="tabs-h">
-        {([['ai', 'AI'], ['sync', 'Storage & sync'], ['usage', 'Usage'], ['keys', 'Shortcuts']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+        {([['ai', 'AI'], ['ext', 'Outside AI'], ['sync', 'Storage & sync'], ['usage', 'Usage'], ['keys', 'Shortcuts']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="modal-scroll">
         {tab === 'ai' && <>
@@ -78,7 +78,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
             {!ENV_CLIENT_ID && <label className="field"><span>Google OAuth Client ID</span><input value={s.googleClientId} placeholder="123…apps.googleusercontent.com" onChange={e => onChange({ ...s, googleClientId: e.target.value.trim() })} /></label>}
             <label className="field"><span>Drive folder</span><input value={s.driveFolder} onChange={e => onChange({ ...s, driveFolder: e.target.value })} /></label>
             <div className="row-between"><span className="muted">Status: {status}</span>
-              <button className="btn" disabled={!clientId} onClick={async () => { try { await signIn(clientId); onSync() } catch { /* cancelled */ } }}>{driveConnected() ? 'Sync now' : 'Sign in with Google'}</button></div>
+              <button className="btn" disabled={!clientId} onClick={async () => { try { await signIn(clientId, true, s.externalAI); onSync() } catch { /* cancelled */ } }}>{driveConnected() ? 'Sync now' : 'Sign in with Google'}</button></div>
             <label className="field"><span>Auto-sync</span>
               <select value={s.syncInterval} onChange={e => onChange({ ...s, syncInterval: +e.target.value })}>
                 <option value={15}>Every 15 seconds</option><option value={30}>Every 30 seconds</option><option value={60}>Every minute</option><option value={300}>Every 5 minutes</option><option value={0}>Manual only</option></select></label>
@@ -86,6 +86,20 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
               <select value={s.conflict} onChange={e => onChange({ ...s, conflict: e.target.value as 'latest' | 'diff' })}>
                 <option value="latest">Keep the latest edit (older version saved to history)</option><option value="diff">Show me both and let me choose</option></select></label>
           </>}
+        </>}
+        {tab === 'ext' && <>
+          <p className="muted">Let ChatGPT, Claude, Gemini or any AI that can use Google Drive add notes to ONYX. They save a file into a Drive folder, and ONYX imports it as a draft the next time it syncs.</p>
+          <label className="check"><input type="checkbox" checked={s.externalAI} onChange={e => { onChange({ ...s, externalAI: e.target.checked, syncMode: e.target.checked ? 'drive' : s.syncMode }); signOut() }} /> Import notes that outside AIs save to Google Drive</label>
+          {s.externalAI && <>
+            <div className="guide open"><b>Folder to save into</b><p><code>{(s.driveFolder || 'ONYX') + ' / ai-drafts'}</code> in your Google Drive (ONYX creates it on the next sync).</p>
+              <b>Tell your AI</b>
+              <div className="copybox"><span>Save my notes to Google Drive, in the folder “{s.driveFolder || 'ONYX'}/ai-drafts”, as a Markdown (.md) file or Google Doc. Use # for the title, ## for sections and ### for subsections, and write equations like $x^2$.</span>
+                <button className="btn" onClick={() => navigator.clipboard.writeText(`Save my notes to Google Drive, in the folder "${s.driveFolder || 'ONYX'}/ai-drafts", as a Markdown (.md) file or Google Doc. Use # for the title, ## for sections and ### for subsections, and write equations like $x^2$.`)}>Copy</button></div>
+              <ol><li>Connect your AI to Google Drive (in Claude: Connectors, Google Drive. In ChatGPT: Apps, Google Drive. Gemini already works with Drive and Docs).</li><li>Paste the message above whenever you want notes written.</li><li>Press the cloud button in ONYX, or wait for the next auto-sync. Drafts appear in the sidebar tagged “draft”.</li></ol>
+              <p className="muted small">ONYX also drops an <code>AGENTS.md</code> file in the folder so AIs know the exact format. This asks Google for read-only access to your Drive so it can see files the AI created.</p></div>
+            <button className="btn" onClick={() => { signOut(); onSync() }}>Reconnect Google with this permission</button>
+          </>}
+          {!s.externalAI && <p className="muted small">Off by default. Turning it on switches storage to Google Drive and asks for one extra, read-only Google permission.</p>}
         </>}
         {tab === 'usage' && <>
           <U u={s.usagePeriod} title="Current period" extra={<div className="row-between"><label className="field inline"><span>Warn after</span><input type="number" min={0} value={s.usageWarn} onChange={e => onChange({ ...s, usageWarn: +e.target.value })} /><span>requests</span></label><button className="btn" onClick={onResetPeriod}>Reset period</button></div>} />
