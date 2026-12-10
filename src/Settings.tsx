@@ -57,6 +57,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
       <div className="modal-scroll">
         {tab === 'ai' && <>
           <label className="check"><input type="checkbox" checked={s.autoCorrect} onChange={e => onChange({ ...s, autoCorrect: e.target.checked })} /> Fix common typos as I type</label>
+          <label className="check"><input type="checkbox" checked={s.autoApply !== false} onChange={e => onChange({ ...s, autoApply: e.target.checked })} /> Let the tutor act on its own (build mind maps with pages, add diagrams, save notes)</label>
           <p className="muted">Add a key for any provider. ONYX tries them in the order below and automatically moves to the next if one fails or runs out of quota.</p>
           {s.providers.map(p => <ProviderCard key={p.id} p={p} onChange={setP} onRemove={s.providers.length > 1 ? () => onChange({ ...s, providers: s.providers.filter(x => x.id !== p.id), chain: s.chain.filter(x => x !== p.id) }) : undefined} />)}
           <div className="add-prov">

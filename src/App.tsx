@@ -14,7 +14,7 @@ import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './Diagram'
-import { genMindmap } from './diagram'
+import { genMindmap, genTopic, genIcon } from './diagram'
 import { putFile } from './attachments'
 import { ContextMenu, timeAgo, useLongPress, type MenuItem } from './ui'
 
@@ -160,6 +160,15 @@ export default function App() {
   const expandNode = async (label: string, context: string) => {
     const r = await askAI('Reply with ONLY a JSON array of 4 to 6 short sub-topic labels (1-4 words each).', [{ role: 'user', content: `Mind map path: ${context}\nSuggest sub-topics of "${label}" for a student.` }])
     return (parseJSON<string[]>(r.text) || []).map(String).filter(Boolean)
+  }
+
+  // one request -> map + linked pages, no clicking needed
+  const buildTopic = async (request: string, ctx = '') => {
+    const { notes, map: m } = await genTopic(askAI, request, ctx)
+    setVault(v => ({ ...v, notes: [...v.notes, ...notes], maps: [...v.maps, m] }))
+    openMapId(m.id)
+    notify(`Built “${m.title}”: a mind map with ${notes.length} linked pages.`, { label: 'Open overview', run: () => open(notes[0].id) })
+    return { title: m.title, pages: notes.length, rootId: notes[0].id }
   }
 
   // ---- AI content landing in the vault
@@ -365,7 +374,7 @@ export default function App() {
               <div className="map-head"><input className="map-title" value={map!.title} onChange={e => patchMap({ ...map!, title: e.target.value, updatedAt: Date.now() })} placeholder="Map name" />
                 {map!.noteId && vault.notes.some(n => n.id === map!.noteId) && <button className="btn" onClick={() => open(map!.noteId!)}><FileText size={14} /> Open note</button>}</div>
               <MapCanvas key={map!.id} map={map!} notes={vault.notes} ownerId={map!.noteId} aiOn={aiReady(settings)} onChange={patchMap} onOpenNote={open}
-                onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onRegenerate={map!.noteId ? rebuildMap : undefined} />
+                onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onGenIcon={what => genIcon(askAI, what)} onRegenerate={map!.noteId ? rebuildMap : undefined} />
             </>
             : <div className="scroll"><div className="page">
               <Editor key={note.id} note={note} notes={vault.notes} maps={vault.maps}
@@ -380,7 +389,7 @@ export default function App() {
         {drawer && (
           <aside className="drawer">
             <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
-              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
+              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
               onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
               onDraft={draft} />
@@ -393,7 +402,7 @@ export default function App() {
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
-      {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} openSettings={() => setModal('settings')} />}
+      {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}
         onBlank={t => { addMap(BLANK_MAP(t)); setModal(null) }}
         onFromNote={id => { const n = vault.notes.find(x => x.id === id)!; addMap(seedMap(n, vault.notes)); setModal(null) }}

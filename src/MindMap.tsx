@@ -3,10 +3,10 @@ import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkl
 import type { MapEdge, MapNode, MindMap, Note } from './types'
 import { uid } from './store'
 import { ContextMenu, NotePicker } from './ui'
+import { ICON_NAMES, Ico, iconMarkup, isGlyph } from './icons'
 
 const COLORS = ['#7c8cff', '#4fd1a5', '#f5a65b', '#f06c9b', '#b794f4', '#9aa0a6']
 const wOf = (n: MapNode, root: boolean) => Math.max(root ? 130 : 96, n.label.length * 8 + 40 + (n.icon ? 26 : 0))
-const ICONS = ['⚡','🔌','💡','🧠','📘','🔬','🧪','🌍','📐','∑','🔧','💻','📊','⭐','❓','✅','⚠️','🎯','🔥','🌱','⚙️','📝','🔋','🧲']
 const PERP = 0.18
 const H = 40
 
@@ -17,15 +17,16 @@ interface Props {
   onCreateNote: (title: string, parentNoteId: string) => Promise<Note>
   onExpand: (label: string, context: string) => Promise<string[]>
   onRegenerate?: () => Promise<void>
+  onGenIcon?: (what: string) => Promise<string>
 }
 
-export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onCreateNote, onExpand, onRegenerate }: Props) {
+export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onCreateNote, onExpand, onRegenerate, onGenIcon }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
   const [sel, setSel] = useState<{ t: 'n' | 'e'; id: string } | null>(null)
   const [edit, setEdit] = useState<string | null>(null)
   const [picker, setPicker] = useState(false)
-  const [iconPick, setIconPick] = useState(false)
+  const [iconPick, setIconPick] = useState(false), [iconQ, setIconQ] = useState(''), [iconBusy, setIconBusy] = useState(false), [iconErr, setIconErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null)
   const ptrs = useRef(new Map<number, { x: number; y: number }>())
@@ -204,7 +205,7 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
           <button onClick={() => selNode && setEdit(selNode.id)} disabled={!selNode} title="F2 / double-click"><Pencil size={15} /> Rename</button>
           <button onClick={openPage} disabled={!selNode}><FileText size={15} /> {selNode?.noteId ? 'Open page' : 'Create page'}</button>
           <button onClick={() => setPicker(!picker)} disabled={!selNode}><Link2 size={15} /> Link note</button>
-          <button onClick={() => setIconPick(!iconPick)} disabled={!selNode}>😀 Icon</button>
+          <button onClick={() => setIconPick(!iconPick)} disabled={!selNode}><Ico name="diode" size={15} /> Icon</button>
           {aiOn && <button onClick={expand} disabled={!selNode || busy}>{busy ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />} Expand</button>}
           <button className="danger" onClick={remove} disabled={!sel || selNode?.id === rootId}><Trash2 size={15} /></button>
         </div>
@@ -225,7 +226,13 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
           onPick={n => { commit(map.nodes.map(x => x.id === selNode.id ? { ...x, noteId: n.id, label: x.label === 'New idea' ? n.title : x.label } : x)); setPicker(false) }}
           onCreate={async t => { const n = await onCreateNote(t, ancestorNote(selNode.id)); commit(map.nodes.map(x => x.id === selNode.id ? { ...x, noteId: n.id } : x)); setPicker(false) }} /></div>
       )}
-      {iconPick && selNode && <div className="icon-grid">{ICONS.map(i => <button key={i} onClick={() => { commit(map.nodes.map(x => x.id === selNode.id ? { ...x, icon: i } : x)); setIconPick(false) }}>{i}</button>)}<button className="clr" onClick={() => { commit(map.nodes.map(x => x.id === selNode.id ? { ...x, icon: undefined } : x)); setIconPick(false) }}>No icon</button></div>}
+      {iconPick && selNode && <div className="icon-grid">
+        {ICON_NAMES.map(i => <button key={i} title={i} onClick={() => { commit(map.nodes.map(x => x.id === selNode.id ? { ...x, icon: 'lib:' + i } : x)); setIconPick(false) }}><Ico name={i} size={22} /></button>)}
+        {onGenIcon && aiOn && <form className="icon-ai" onSubmit={async e => { e.preventDefault(); if (!iconQ.trim() || iconBusy) return; setIconBusy(true); setIconErr(''); try { const ic = await onGenIcon(iconQ.trim()); commit(map.nodes.map(x => x.id === selNode.id ? { ...x, icon: ic } : x)); setIconPick(false); setIconQ('') } catch (er) { setIconErr((er as Error).message) } setIconBusy(false) }}>
+          <input value={iconQ} placeholder="Describe an icon to draw with AI…" onChange={e => setIconQ(e.target.value)} />
+          <button className="primary" disabled={iconBusy || !iconQ.trim()}>{iconBusy ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}</button>
+          {iconErr && <small className="bad">{iconErr}</small>}</form>}
+        <button className="clr" onClick={() => { commit(map.nodes.map(x => x.id === selNode.id ? { ...x, icon: undefined } : x)); setIconPick(false) }}>No icon</button></div>}
       <svg ref={svg} className="mapsvg" tabIndex={0} onKeyDown={key} onPointerMove={moveEv} onPointerUp={up} onPointerCancel={up}
         onPointerDownCapture={e => { ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; const r = svg.current!.getBoundingClientRect(), v = viewRef.current; pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), k: v.k, cx: (a.x + b.x) / 2 - r.left, cy: (a.y + b.y) / 2 - r.top, vx: v.x, vy: v.y }; drag.current = null } }}
         onPointerMoveCapture={e => { if (!ptrs.current.has(e.pointerId)) return; ptrs.current.set(e.pointerId, { x: e.clientX, y: e.clientY }); const pc = pinch.current; if (pc && ptrs.current.size === 2) { const [a, b] = [...ptrs.current.values()]; const k = Math.min(2.5, Math.max(0.25, pc.k * Math.hypot(a.x - b.x, a.y - b.y) / pc.d)); setView({ k, x: pc.cx - ((pc.cx - pc.vx) / pc.k) * k, y: pc.cy - ((pc.cy - pc.vy) / pc.k) * k }) } }}
@@ -254,7 +261,9 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
                   ? <foreignObject x={-w / 2} y={-H / 2} width={w} height={H}><input autoFocus className="node-input" defaultValue={n.label} onFocus={e => e.currentTarget.select()} onPointerDown={e => e.stopPropagation()}
                     onBlur={e => { const v = e.target.value.trim(); setEdit(null); if (v) commit(map.nodes.map(x => x.id === n.id ? { ...x, label: v } : x)); else if (n.label === 'New idea' && !root) { commit(map.nodes.filter(x => x.id !== n.id), map.edges.filter(x => x.from !== n.id && x.to !== n.id)) } }}
                     onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { (e.target as HTMLInputElement).value = n.label; (e.target as HTMLInputElement).blur() } }} /></foreignObject>
-                  : <>{n.icon && <text x={-w / 2 + 20} dy="6" textAnchor="middle" className="nicon">{n.icon}</text>}<text x={n.icon ? 12 : 0} textAnchor="middle" dy="5" className={'nlabel ' + (root || n.color ? 'light' : '')}>{n.label}</text></>}
+                  : <>{n.icon && (iconMarkup(n.icon)
+                    ? <svg x={-w / 2 + 8} y={-11} width="22" height="22" viewBox="0 0 24 24" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ stroke: root || n.color ? '#fff' : col, pointerEvents: 'none' }} dangerouslySetInnerHTML={{ __html: iconMarkup(n.icon)! }} />
+                    : isGlyph(n.icon) && <text x={-w / 2 + 20} dy="6" textAnchor="middle" className="nicon">{n.icon}</text>)}<text x={n.icon ? 12 : 0} textAnchor="middle" dy="5" className={'nlabel ' + (root || n.color ? 'light' : '')}>{n.label}</text></>}
                 {n.noteId && <g transform={`translate(${w / 2 - 6},${-H / 2 + 2})`}><circle r="8" className="badge" /><text textAnchor="middle" dy="3.5" className="badge-t">↗</text></g>}
               </g>
             )

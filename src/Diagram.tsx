@@ -8,10 +8,10 @@ import { aiReady } from './ai'
 import type { Ask } from './Studio'
 import type { Settings } from './types'
 
-type Kind = 'mind' | 'flow' | 'svg'
+type Kind = 'mind' | 'flow' | 'svg' | 'topic'
 
-export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, openSettings }: {
-  note: Note; settings: Settings; ask: Ask; onClose: () => void; onMap: (m: MindMap) => void; onSvg: (svg: string, name: string) => void; openSettings: () => void
+export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onTopic, openSettings }: {
+  note: Note; settings: Settings; ask: Ask; onClose: () => void; onMap: (m: MindMap) => void; onSvg: (svg: string, name: string) => void; onTopic: (topic: string, ctx: string) => Promise<void>; openSettings: () => void
 }) {
   const [kind, setKind] = useState<Kind>('svg')
   const [topic, setTopic] = useState(note.title && note.title !== 'Untitled' ? note.title : '')
@@ -24,6 +24,7 @@ export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, open
     const ctx = useNote ? noteText(note) : ''
     try {
       if (kind === 'svg') setSvg(await genSvg(ask, topic, ctx))
+      else if (kind === 'topic') { await onTopic(topic, ctx); onClose() }
       else if (kind === 'mind') { onMap(await genMindmap(ask, topic, ctx, useNote ? note.id : undefined)); onClose() }
       else { onMap(await genFlow(ask, topic, ctx)); onClose() }
     } catch (e) { setErr((e as Error).message.replace('NO_PROVIDER', 'Add an AI key first.')) }
@@ -32,6 +33,7 @@ export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, open
   const opts: { k: Kind; icon: React.ReactNode; t: string; d: string }[] = [
     { k: 'svg', icon: <Img size={18} />, t: 'Illustration', d: 'A labelled drawing, like a circuit or cycle' },
     { k: 'flow', icon: <Workflow size={18} />, t: 'Flowchart', d: 'Steps and decisions with arrows' },
+    { k: 'topic', icon: <Network size={18} />, t: 'Full topic', d: 'Mind map plus a written page for every node, all linked' },
     { k: 'mind', icon: <Network size={18} />, t: 'Mind map', d: 'Topic with branches, saved as a separate map' },
   ]
   return (

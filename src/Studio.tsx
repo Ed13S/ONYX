@@ -6,6 +6,7 @@ import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
 import { Md } from './Md'
 import { attachmentPrompt, extract, type Attachment } from './extract'
+import { extractSvg } from './diagram'
 
 export type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
 export type Notify = (text: string, action?: { label: string; run: () => void }) => void
@@ -17,6 +18,7 @@ interface Props {
   onDraft: (title: string, blocks: Block[]) => void
   onSvg: (svg: string, name: string) => void
   onAIDiagram: () => void
+  onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
 }
@@ -34,7 +36,7 @@ export function Studio(p: Props) {
   )
 }
 
-function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg }: Props) {
+function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild }: Props) {
   const store = useRef<Record<string, Chat[]>>({})
   const [, force] = useState(0)
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
@@ -61,11 +63,26 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
     store.current[note.id] = hist; setQ(''); setAtts([]); force(x => x + 1)
     if (!ready) { store.current[note.id] = [...hist, { role: 'assistant', content: localTutor(noteText(note), text) }]; force(x => x + 1); return }
     setBusy(true)
+    const auto = settings.autoApply !== false
+    // autonomous: "make a mind map of X" builds the map and every linked page straight away
+    if (auto && /\b(mind ?map|concept map|topic map)\b/i.test(text) && /\b(make|create|build|generate|write|draw|produce|do|give)\b/i.test(text)) {
+      try {
+        const r = await onBuild(text.trim(), usable.length ? attachmentPrompt(usable) : noteText(note).slice(0, 4000))
+        store.current[note.id] = [...hist, { role: 'assistant', content: `Done. I built **${r.title}** as a mind map with ${r.pages} linked pages (an overview, one page per branch and sub-topic). Click any node’s ↗ badge to open its page.` }]
+      } catch (e) { store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t build that: ' + (e as Error).message.replace('NO_PROVIDER', 'no AI set up.') }] }
+      setBusy(false); force(x => x + 1); return
+    }
     try {
       const sys = TUTOR + (usable.length ? '\n\n' + NOTE_WRITER : '') + `\n\nThe student's open note, "${note.title}":\n"""\n${noteText(note).slice(0, usable.length ? 6000 : 12000)}\n"""`
       const api: Msg[] = hist.slice(-10).map((m, i, arr) => ({ role: m.role, content: m.content, ...(m.images?.length && i >= arr.length - 2 ? { images: m.images } : {}) }))
       const r = await ask(sys, api)
-      store.current[note.id] = [...hist, { role: 'assistant', content: r.text, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
+      let extra = ''
+      if (auto) {
+        const svg = extractSvg(r.text)
+        if (svg) { onSvg(svg, 'diagram'); extra = '\n\n*Diagram added to your note.*' }
+        else if (/\b(write|make|create|generate|turn)\b[^.?]*\bnotes?\b/i.test(text) && r.text.length > 300) { onDraft(firstHeading(r.text) || note.title + ' notes', textToBlocks(r.text)); extra = '\n\n*Saved to your vault as a draft.*' }
+      }
+      store.current[note.id] = [...hist, { role: 'assistant', content: r.text + extra, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
     } catch (e) {
       store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t reach an AI provider. ' + (e as Error).message.replace('NO_PROVIDER', 'None is set up.') }]
     }

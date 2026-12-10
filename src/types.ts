@@ -51,6 +51,7 @@ export interface Settings {
   usageLifetime: Usage
   usageWarn: number              // request threshold, 0 = off
   autoCorrect: boolean
+  autoApply: boolean             // tutor acts on its own: builds maps, inserts diagrams, saves notes
   externalAI: boolean            // pull notes that outside AIs drop in Drive/ai-drafts
   inboxSeen: string[]
 }
