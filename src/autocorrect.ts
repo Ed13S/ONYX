@@ -1,0 +1,12 @@
+// Instant, offline fixes for common typos. Applied when a space or punctuation is typed after the word.
+const T: Record<string, string> = Object.fromEntries(`teh:the adn:and taht:that thier:their recieve:receive recieved:received wich:which whcih:which becuase:because becasue:because beacuse:because seperate:separate definately:definitely occured:occurred occurence:occurrence untill:until wierd:weird freind:friend beleive:believe acheive:achieve arguement:argument calender:calendar collegue:colleague commited:committed comming:coming concious:conscious dosent:doesn't doesnt:doesn't dont:don't cant:can't wont:won't isnt:isn't wasnt:wasn't didnt:didn't couldnt:couldn't shouldnt:shouldn't wouldnt:wouldn't im:I'm ive:I've ill:ill enviroment:environment existance:existence experiance:experience finaly:finally foward:forward goverment:government grammer:grammar happend:happened immediatly:immediately independant:independent knowlege:knowledge liason:liaison libary:library maintainance:maintenance neccessary:necessary necesary:necessary noticable:noticeable occassion:occasion persue:pursue posession:possession prefered:preferred probaly:probably publically:publicly realy:really refered:referred relevent:relevant rythm:rhythm succesful:successful suprise:surprise tommorow:tomorrow tounge:tongue truely:truly twelth:twelfth unforseen:unforeseen vaccum:vacuum wether:whether writting:writing yeild:yield resistence:resistance volatge:voltage vlotage:voltage curent:current ressistor:resistor resistor:resistor transistor:transistor tranistor:transistor capacitor:capacitor capacitr:capacitor frequncy:frequency frequecy:frequency equasion:equation equation:equation accelaration:acceleration accleration:acceleration velcoity:velocity velocty:velocity moementum:momentum momentun:momentum magnatic:magnetic electrcity:electricity electricty:electricity`.split(/\s+/).map(p => p.split(':') as [string, string]))
+delete T['ill']; delete T['im']; delete T['ive']  // too ambiguous without context; "I'm" fixed below
+
+export function fixWord(word: string): string | null {
+  if (word === 'i') return 'I'
+  if (word === 'im' || word === 'Im') return "I'm"
+  const lower = word.toLowerCase(), fix = T[lower]
+  if (!fix || fix === lower) return null
+  if (word === word.toUpperCase() && word.length > 1) return null
+  return word[0] === word[0].toUpperCase() && word[0] !== word[0].toLowerCase() ? fix[0].toUpperCase() + fix.slice(1) : fix
+}

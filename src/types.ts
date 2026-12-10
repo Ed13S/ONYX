@@ -29,7 +29,7 @@ export interface Note {
   aiDraft?: boolean
 }
 
-export interface MapNode { id: string; label: string; x: number; y: number; noteId?: string; color?: string }
+export interface MapNode { id: string; label: string; icon?: string; x: number; y: number; noteId?: string; color?: string }
 export interface MapEdge { id: string; from: string; to: string; bx: number; by: number; label?: string }
 export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number; noteId?: string; directed?: boolean }
 
@@ -50,6 +50,7 @@ export interface Settings {
   usagePeriod: Usage
   usageLifetime: Usage
   usageWarn: number              // request threshold, 0 = off
+  autoCorrect: boolean
   externalAI: boolean            // pull notes that outside AIs drop in Drive/ai-drafts
   inboxSeen: string[]
 }

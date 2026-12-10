@@ -175,6 +175,30 @@ export default function App() {
     setView('note'); notify('Diagram added to your note.')
   }
 
+  // ---- AI spelling & grammar (whole note or one block), with undo
+  const fixText = async (blockId?: string) => {
+    if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings to use AI spelling fixes.')
+    const before = note.blocks
+    const items: { id: string; f: 'text' | 'body'; v: string }[] = []
+    for (const b of before) {
+      if (blockId && b.id !== blockId) continue
+      if (['p', 'h1', 'h2', 'h3', 'bullet', 'todo', 'callout', 'toggle'].includes(b.type) && b.text.trim()) items.push({ id: b.id, f: 'text', v: b.text })
+      if (b.type === 'toggle' && b.body?.trim()) items.push({ id: b.id, f: 'body', v: b.body })
+    }
+    const batch = items.slice(0, 150); if (!batch.length) return notify('Nothing to check yet.')
+    notify('Checking spelling and grammar…')
+    try {
+      const r = await askAI('You are a careful proofreader. Fix spelling, punctuation and grammar only. Keep meaning, tone, language, line breaks and any text between dollar signs ($...$) exactly as is. Reply with ONLY a JSON array of strings, the same length and order as the input.', [{ role: 'user', content: JSON.stringify(batch.map(i => i.v)) }])
+      const out = parseJSON<string[]>(r.text)
+      if (!out || out.length !== batch.length) throw new Error('Unexpected reply')
+      const map = new Map<string, string>(); let changed = 0
+      batch.forEach((it, i) => { const nv = String(out[i]); if (nv !== it.v && (nv.match(/\$/g) || []).length === (it.v.match(/\$/g) || []).length) { map.set(it.id + it.f, nv); changed++ } })
+      if (!changed) return notify('No mistakes found.')
+      patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, ...(map.has(b.id + 'text') ? { text: map.get(b.id + 'text')! } : {}), ...(map.has(b.id + 'body') ? { body: map.get(b.id + 'body')! } : {}) })) }))
+      notify(`Fixed ${changed} ${changed === 1 ? 'passage' : 'passages'}.`, { label: 'Undo', run: () => patchNote(note.id, () => ({ blocks: before })) })
+    } catch (e) { notify('Couldn’t check spelling: ' + (e as Error).message.replace('NO_PROVIDER', 'no AI set up.')) }
+  }
+
   // ---- import
   const importFiles = async (files: FileList) => {
     const added: Note[] = []
@@ -237,6 +261,7 @@ export default function App() {
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
     { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
+    { group: 'Create', label: 'Fix spelling and grammar in this note (AI)', run: () => fixText() },
     { group: 'Create', label: 'Add equation block to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
     { group: 'Create', label: 'Add dropdown to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('toggle', '', { open: true, body: '' })] })) } },
     { group: 'View', label: 'Open this note’s mind map', run: showMap },
@@ -348,7 +373,7 @@ export default function App() {
                 onTitle={title => patchNote(note.id, () => ({ title }))}
                 onOpenNote={open} onCreateNote={createNote} onOpenMap={openMapId}
                 onNewMap={k => addMap(k === 'note' ? seedMap(note, vault.notes) : BLANK_MAP(note.title ? note.title + ' map' : 'New map', note.id), false)}
-                onAIDiagram={() => setModal('diagram')} />
+                onAIDiagram={() => setModal('diagram')} autoCorrect={settings.autoCorrect} onFix={fixText} />
               <div className="meta">Edited {timeAgo(note.updatedAt)} · {note.blocks.reduce((s, b) => s + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0)} words</div>
             </div></div>}
         </main>

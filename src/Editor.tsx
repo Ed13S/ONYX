@@ -8,6 +8,7 @@ import { block, textToBlocks, uid } from './store'
 import { ContextMenu, NotePicker, Modal, useLongPress, type MenuItem } from './ui'
 import { EquationBlock, MathPopover } from './Equation'
 import { RichText, type RTApi } from './RichText'
+import { fixWord } from './autocorrect'
 import { delFile, fmtSize, getFile, putFile } from './attachments'
 
 export type Placement = 'child' | 'independent' | 'auto'
@@ -20,6 +21,8 @@ interface Props {
   onOpenMap: (id: string) => void
   onNewMap: (kind: 'note' | 'blank') => MindMap
   onAIDiagram: () => void
+  autoCorrect: boolean
+  onFix: (blockId?: string) => void
 }
 
 type Kind = BlockType | 'inline' | 'aidiagram'
@@ -108,6 +111,7 @@ export function Editor(p: Props) {
     return [
       ...TYPES.filter(t => ['p', 'h1', 'h2', 'h3', 'bullet', 'todo', 'callout', 'equation', 'toggle'].includes(t.type) && t.type !== b.type).map(t => ({ label: 'Turn into ' + t.label.toLowerCase(), icon: t.icon, onClick: () => makeType(id, t.type) })),
       { divider: true, label: '' },
+      { label: 'Fix spelling & grammar (AI)', icon: <Sparkles size={15} />, onClick: () => p.onFix(id) },
       { label: 'Move up', icon: <ArrowUp size={15} />, onClick: () => move(id, -1) },
       { label: 'Move down', icon: <ArrowDown size={15} />, onClick: () => move(id, 1) },
       { label: 'Duplicate', icon: <Copy size={15} />, onClick: () => insertAfter(id, { ...b, id: uid('b') }) },
@@ -140,6 +144,13 @@ export function Editor(p: Props) {
       } else if (e.inputType === 'deleteContentBackward') { e.preventDefault(); sl.q ? setSlash({ ...sl, q: sl.q.slice(0, -1), sel: 0 }) : setSlash(null) }
       else setSlash(null)
       return
+    }
+    if (p.autoCorrect && e.inputType === 'insertText' && e.data && /^[\s.,;:!?)]$/.test(e.data) && getSelection()?.isCollapsed) {
+      const t = api.text(), c = api.caret(), m = t.slice(0, c).match(/([A-Za-z']+)$/)
+      if (m && !/[$\\]$/.test(t.slice(0, c - m[1].length))) {
+        const fix = fixWord(m[1]), sel = getSelection() as Selection & { modify: (a: string, b: string, c: string) => void }
+        if (fix) { for (let i = 0; i < m[1].length; i++) sel.modify('extend', 'backward', 'character'); document.execCommand('insertText', false, fix) }
+      }
     }
     if (e.inputType === 'insertText' && e.data === '/' && getSelection()?.isCollapsed) {
       const c = api.caret(), t = api.text()

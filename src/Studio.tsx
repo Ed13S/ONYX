@@ -172,7 +172,7 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
     onDraft(`${kind}: ${note.title}`, textToBlocks(r.text))
   })
   const podcast = () => run('audio', async () => {
-    const r = await ask('You write short, engaging two-host study podcast scripts. Format every line as "ALEX: …" or "SAM: …". About 14 to 20 lines. No stage directions.', [{ role: 'user', content: `Make a study podcast about this note:\n${noteText(note).slice(0, 12000)}` }])
+    const r = await ask('You write lively, natural two-host study podcast scripts for spoken audio. Format every line as "ALEX: …" or "SAM: …". About 16 to 24 lines. The hosts react to each other ("Right!", "Hang on, why is that?"), use analogies, ask questions and vary sentence length. Write ONLY words to be spoken aloud: no markdown, no HTML, no dollar signs, no LaTeX, no symbols. Say equations in words, e.g. "V equals I times R" or "x equals negative b plus or minus the square root of b squared minus four a c, all over two a". No stage directions.', [{ role: 'user', content: `Make a study podcast about this note:\n${noteText(note).slice(0, 12000)}` }])
     setAudio(r.text)
   })
 
@@ -224,19 +224,44 @@ function Review({ note, onClose, onCards }: { note: Note; onClose: () => void; o
   )
 }
 
+// Turn any leftover markup/maths into something a speech engine can read naturally.
+function speakable(t: string) {
+  const w: [RegExp, string][] = [[/\^\{?2\}?/g, ' squared'], [/\^\{?3\}?/g, ' cubed'], [/\^\{([^{}]*)\}/g, ' to the power $1'], [/\\sqrt\{([^{}]*)\}/g, ' the square root of $1 '], [/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, ' $1 over $2 '], [/(?<![\w}])-(?=\w)/g, ' negative '], [/_\{?([A-Za-z0-9]+)\}?/g, ' $1'], [/\\pm/g, ' plus or minus '], [/\\times|\\cdot/g, ' times '], [/\\Omega/g, ' ohms'], [/\\pi/g, ' pi '], [/\\[a-zA-Z]+/g, ' '], [/=/g, ' equals '], [/\+/g, ' plus '], [/(?<=\w)\s*-\s*(?=\w)/g, ' minus '], [/\//g, ' over ']]
+  let o = t.replace(/<[^>]+>/g, ' ').replace(/```[\s\S]*?```/g, ' ').replace(/[*_`#>~]/g, '').replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+  o = o.replace(/\$\$?([^$]+)\$\$?/g, (_, m: string) => { let x = m; for (let k = 0; k < 3; k++) for (const [r, v] of w.slice(0, 5)) x = x.replace(r, v); for (const [r, v] of w.slice(5)) x = x.replace(r, v); return ' ' + x.replace(/[{}\\]/g, ' ') + ' ' })
+  return o.replace(/\$/g, ' dollars ').replace(/\s+/g, ' ').trim()
+}
+
+function pickVoices() {
+  const en = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'))
+  const score = (v: SpeechSynthesisVoice) => (/natural|neural|premium|enhanced|online/i.test(v.name) ? 4 : 0) + (/google|samantha|daniel|karen|moira|serena|ava|zoe|allison/i.test(v.name) ? 2 : 0) + (/en-AU/.test(v.lang) ? 1 : 0) - (v.localService ? 0 : 0)
+  const sorted = [...en].sort((a, b) => score(b) - score(a))
+  const a = sorted[0], b = sorted.find(v => v !== a && v.name.split(' ')[0] !== a?.name.split(' ')[0]) || sorted[1]
+  return [a, b]
+}
+
 function Podcast({ script, title, onClose }: { script: string; title: string; onClose: () => void }) {
-  const lines = script.split('\n').map(l => l.trim()).filter(Boolean)
+  const lines = script.split('\n').map(l => l.trim()).filter(l => /^\**(ALEX|SAM)\**:/i.test(l)).map(l => l.replace(/\*/g, ''))
   const [playing, setPlaying] = useState(false), [cur, setCur] = useState(-1)
   const stop = () => { speechSynthesis.cancel(); setPlaying(false); setCur(-1) }
   useEffect(() => stop, [])
   const play = () => {
     stop(); setPlaying(true)
-    const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith('en'))
+    const vs = pickVoices()
     lines.forEach((l, i) => {
-      const who = /^SAM/i.test(l) ? 1 : 0, u = new SpeechSynthesisUtterance(l.replace(/^[A-Za-z]+:\s*/, ''))
-      if (voices.length) u.voice = voices[who % voices.length]; u.pitch = who ? 1.15 : 0.9; u.rate = 1.02
-      u.onstart = () => setCur(i); if (i === lines.length - 1) u.onend = () => { setPlaying(false); setCur(-1) }
-      speechSynthesis.speak(u)
+      const who = /^SAM/i.test(l) ? 1 : 0, txt = speakable(l.replace(/^[A-Za-z]+:\s*/, ''))
+      // speak sentence by sentence with slight pitch/rate variation so it doesn't drone
+      const parts = txt.match(/[^.!?]+[.!?]*/g) || [txt]
+      parts.forEach((part, j) => {
+        if (!part.trim()) return
+        const u = new SpeechSynthesisUtterance(part.trim()), q = /\?\s*$/.test(part), ex = /!\s*$/.test(part)
+        if (vs[who]) u.voice = vs[who]!
+        u.pitch = (who ? 1.12 : 0.92) + (q ? 0.12 : 0) + (ex ? 0.08 : 0) + ((i + j) % 3) * 0.03
+        u.rate = (who ? 1.05 : 0.98) + (ex ? 0.05 : 0) + ((i + j) % 2) * 0.03
+        if (j === 0) u.onstart = () => setCur(i)
+        if (i === lines.length - 1 && j === parts.length - 1) u.onend = () => { setPlaying(false); setCur(-1) }
+        speechSynthesis.speak(u)
+      })
     })
   }
   return (
