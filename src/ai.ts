@@ -19,6 +19,9 @@ export function usableProviders(s: Settings): Provider[] {
 }
 export const aiReady = (s: Settings) => usableProviders(s).length > 0
 
+/** Free/reasoning models sometimes leak <think> blocks. */
+const clean = (t: string) => t.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/^[\s\S]*<\/think>/i, '').trim()
+
 async function callOne(p: Provider, system: string, msgs: Msg[], signal?: AbortSignal): Promise<{ text: string; input: number; output: number }> {
   const base = p.baseUrl.replace(/\/$/, '')
   const est = (t: string) => Math.ceil(t.length / 4)
@@ -57,7 +60,7 @@ async function callOne(p: Provider, system: string, msgs: Msg[], signal?: AbortS
   const r = await fetch(base + '/chat/completions', {
     method: 'POST', signal, headers,
     body: JSON.stringify({
-      model: p.model,
+      model: p.model, max_tokens: 4096,
       messages: [{ role: 'system', content: system }, ...msgs.map(m => m.images?.length
         ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] }
         : { role: m.role, content: m.content })],
@@ -65,7 +68,9 @@ async function callOne(p: Provider, system: string, msgs: Msg[], signal?: AbortS
   })
   if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 200)}`)
   const j = await r.json()
-  const text = j.choices?.[0]?.message?.content ?? ''
+  const c = j.choices?.[0]?.message?.content
+  const text = clean(Array.isArray(c) ? c.map((x: { text?: string }) => x.text || '').join('') : String(c ?? ''))
+  if (!text && j.error) throw new Error(String(j.error.message || JSON.stringify(j.error)).slice(0, 200))
   return { text, input: j.usage?.prompt_tokens ?? est(promptText), output: j.usage?.completion_tokens ?? est(text) }
 }
 
@@ -83,7 +88,12 @@ export async function ask(
   for (let i = 0; i < list.length; i++) {
     const p = list[i]
     try {
-      const r = await callOne(p, system, msgs, signal)
+      let r
+      try { r = await callOne(p, system, msgs, signal) }
+      catch (e) { // free tiers rate-limit and hiccup; one patient retry before failing over
+        if (!/^(429|500|502|503|504) /.test((e as Error).message) && (e as Error).message !== 'Empty response') throw e
+        await new Promise(res => setTimeout(res, 2500)); r = await callOne(p, system, msgs, signal)
+      }
       onUsage(r.input, r.output)
       if (!r.text.trim()) throw new Error('Empty response')
       return { text: r.text, provider: p.name, model: p.model, pivoted: i > 0 }
@@ -103,11 +113,32 @@ export async function testProvider(p: Provider): Promise<{ ok: boolean; message:
 }
 
 export function parseJSON<T>(text: string): T | null {
-  const m = text.match(/```(?:json)?\s*([\s\S]*?)```/)
-  const src = (m ? m[1] : text).trim()
+  const t = clean(text).replace(/[\u201c\u201d]/g, '"')
+  const m = t.match(/```(?:json)?\s*([\s\S]*?)```/)
+  const src = (m ? m[1] : t).trim()
   const start = src.search(/[\[{]/)
   if (start < 0) return null
-  try { return JSON.parse(src.slice(start, Math.max(src.lastIndexOf('}'), src.lastIndexOf(']')) + 1)) } catch { return null }
+  const body = src.slice(start)
+  const tries = [body.slice(0, Math.max(body.lastIndexOf('}'), body.lastIndexOf(']')) + 1)]
+  tries.push(tries[0].replace(/,\s*([}\]])/g, '$1'))
+  // truncated output: keep every complete top-level item and close the array/object
+  for (let i = body.lastIndexOf('}'); i > 0 && tries.length < 8; i = body.lastIndexOf('}', i - 1)) {
+    const cut = body.slice(0, i + 1).replace(/,\s*$/, '')
+    tries.push(cut + ']', cut + '}', cut + ']}', cut + '}]}', cut + '}]}')
+    if (tries.length > 7) break
+  }
+  for (const c of tries) { try { return JSON.parse(c) as T } catch { /* next */ } }
+  return null
+}
+
+/** Ask for JSON; if a (free) model replies with prose or broken JSON, retry once more strictly. */
+export async function askJSON<T>(askFn: (system: string, msgs: Msg[]) => Promise<AIResult>, system: string, msgs: Msg[], ok: (j: T | null) => boolean = j => j != null): Promise<T | null> {
+  for (let i = 0; i < 2; i++) {
+    const r = await askFn(i ? system + '\n\nIMPORTANT: your last reply could not be parsed. Reply with ONLY valid JSON: no explanation, no code fences, no comments.' : system, msgs)
+    const j = parseJSON<T>(r.text)
+    if (ok(j)) return j
+  }
+  return null
 }
 
 export const TUTOR = `You are ONYX, a patient, encouraging study tutor and note-taking assistant. Use the student's own notes as the primary source.

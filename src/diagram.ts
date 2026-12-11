@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify'
 import type { MindMap, Note } from './types'
 import { uid, block, textToBlocks } from './store'
 import { ICON_NAMES, libIcon, customIcon } from './icons'
-import { parseJSON, type AIResult, type Msg } from './ai'
+import { askJSON, type AIResult, type Msg } from './ai'
 
 type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
 
@@ -38,18 +38,16 @@ export function mapFromBranches(title: string, branches: Branch[], noteId?: stri
 const iconHint = () => `Give each branch an "icon" chosen from: ${ICON_NAMES.join(', ')} (pick the closest; e.g. diode for diodes, resistor for resistance).`
 
 export async function genMindmap(ask: Ask, topic: string, context: string, noteId?: string): Promise<MindMap> {
-  const r = await ask('You build mind maps for students. Reply with ONLY JSON: {"branches":[{"label":"…","icon":"name","children":["…"]}]}. 4 to 7 branches, each with 2 to 5 children, labels 1-4 words. ' + iconHint(),
-    [{ role: 'user', content: `Mind map about: ${topic}${context ? `\n\nSource material:\n${context.slice(0, 10000)}` : ''}` }])
-  const j = parseJSON<{ branches: Branch[] }>(r.text)
+  const j = await askJSON<{ branches: Branch[] }>(ask, 'You build mind maps for students. Reply with ONLY JSON: {"branches":[{"label":"…","icon":"name","children":["…"]}]}. 4 to 7 branches, each with 2 to 5 children, labels 1-4 words. ' + iconHint(),
+    [{ role: 'user', content: `Mind map about: ${topic}${context ? `\n\nSource material:\n${context.slice(0, 10000)}` : ''}` }], x => !!x?.branches?.length)
   if (!j?.branches?.length) throw new Error('Could not read the AI’s mind map. Try again.')
   return mapFromBranches(topic, j.branches, noteId)
 }
 
 /** One request → a mind map plus a written, linked page for every node. */
 export async function genTopic(ask: Ask, request: string, context: string): Promise<{ notes: Note[]; map: MindMap }> {
-  const r = await ask('You are a teacher building a complete study topic. Reply with ONLY JSON: {"title":"…","overview":"markdown, 2-4 sentences","icon":"name","branches":[{"label":"1-4 words","icon":"name","page":"markdown study page, 100-220 words, with ## subheadings, bullet points and key formulas as $latex$","children":[{"label":"1-4 words","icon":"name","page":"markdown, 50-110 words"}]}]}. 4 to 6 branches, 2 to 4 children each. Accurate, exam-ready, Australian VCE style where relevant. ' + iconHint(),
-    [{ role: 'user', content: `${request}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }])
-  const j = parseJSON<{ title?: string; overview?: string; icon?: string; branches?: { label: string; icon?: string; page?: string; children?: { label: string; icon?: string; page?: string }[] }[] }>(r.text)
+  const j = await askJSON<{ title?: string; overview?: string; icon?: string; branches?: { label: string; icon?: string; page?: string; children?: { label: string; icon?: string; page?: string }[] }[] }>(ask, 'You are a teacher building a complete study topic. Reply with ONLY JSON: {"title":"…","overview":"markdown, 2-4 sentences","icon":"name","branches":[{"label":"1-4 words","icon":"name","page":"markdown study page, 80-160 words, with ## subheadings, bullet points and key formulas as $latex$","children":[{"label":"1-4 words","icon":"name","page":"markdown, 40-80 words"}]}]}. 4 to 5 branches, 2 to 3 children each. Accurate, exam-ready, Australian VCE style where relevant. ' + iconHint(),
+    [{ role: 'user', content: `${request}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }], x => !!x?.branches?.length)
   if (!j?.branches?.length) throw new Error('Could not read the AI’s answer. Try again.')
   const now = Date.now(), title = (j.title || request).slice(0, 80)
   const mk = (t: string, md: string, parentId: string | null, links: Note[]): Note => ({
@@ -78,9 +76,8 @@ export async function genIcon(ask: Ask, what: string): Promise<string> {
 }
 
 export async function genFlow(ask: Ask, topic: string, context: string): Promise<MindMap> {
-  const r = await ask('You draw flowcharts / process diagrams. Reply with ONLY JSON: {"nodes":[{"id":"a","label":"Start"}],"edges":[{"from":"a","to":"b","label":"optional"}]}. 5 to 12 nodes, labels under 5 words, edge labels only for decisions.',
-    [{ role: 'user', content: `Flowchart for: ${topic}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }])
-  const j = parseJSON<{ nodes: { id: string; label: string }[]; edges: { from: string; to: string; label?: string }[] }>(r.text)
+  const j = await askJSON<{ nodes: { id: string; label: string }[]; edges: { from: string; to: string; label?: string }[] }>(ask, 'You draw flowcharts / process diagrams. Reply with ONLY JSON: {"nodes":[{"id":"a","label":"Start"}],"edges":[{"from":"a","to":"b","label":"optional"}]}. 5 to 12 nodes, labels under 5 words, edge labels only for decisions.',
+    [{ role: 'user', content: `Flowchart for: ${topic}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }], x => !!x?.nodes?.length)
   if (!j?.nodes?.length) throw new Error('Could not read the AI’s flowchart. Try again.')
   const ids = new Set(j.nodes.map(n => n.id)), edges = (j.edges || []).filter(e => ids.has(e.from) && ids.has(e.to))
   const level: Record<string, number> = Object.fromEntries(j.nodes.map(n => [n.id, 0]))

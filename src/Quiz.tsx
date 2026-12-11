@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Download, FileUp, Flag, Layers, Loader2, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
 import type { Card, Note, Settings } from './types'
-import { aiReady, parseJSON } from './ai'
+import { aiReady, askJSON } from './ai'
 import { noteText, uid } from './store'
 import { Md } from './Md'
 import { attachmentPrompt, extract, type Attachment } from './extract'
@@ -80,10 +80,15 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
       const text = sourceText().slice(0, 14000)
       const imgs = src === 'file' ? files.filter(f => f.kind === 'image').map(f => ({ mime: f.mime, data: f.data! })) : []
       const tdesc = { mc: 'mc (multiple choice, exactly 4 options, "a" is the index 0-3 of the right one)', tf: 'tf (true/false statement, "a" is true or false)', short: 'short (open question, "a" is a model answer in 1-2 sentences)', fill: 'fill (sentence containing ____ for the missing word or phrase, "a" is that word)' }
-      const sys = `You write accurate, exam-quality quiz questions. Reply with ONLY a JSON array of exactly ${count} items: {"t":"mc|tf|short|fill","q":"question","o":["…"],"a":…,"e":"one sentence explaining the answer"}. Use only these types, mixed roughly evenly: ${types.map(t => tdesc[t]).join('; ')}. Difficulty: ${diff}. Cover the whole source, not just the start. Make wrong options plausible. Write maths as $latex$. No duplicate questions.`
-      const user = src === 'topic' ? `Topic: ${topic}` : `Source material:\n${text}${imgs.length ? '\n(see attached images too)' : ''}`
-      const r = await ask(sys, [{ role: 'user', content: user, ...(imgs.length ? { images: imgs } : {}) }])
-      const list = cleanQs(parseJSON(r.text), true).slice(0, count)
+      // small batches keep free/small models reliable and within their output limits
+      const parts = Math.ceil(count / 8), list: Q[] = []
+      for (let k = 0; k < parts; k++) {
+        const n = Math.min(8, count - list.length); if (n <= 0) break
+        const sys = `You write accurate, exam-quality quiz questions. Reply with ONLY a JSON array of exactly ${n} items: {"t":"mc|tf|short|fill","q":"question","o":["…"],"a":…,"e":"one short sentence explaining the answer"}. Use only these types, mixed roughly evenly: ${types.map(t => tdesc[t]).join('; ')}. Difficulty: ${diff}. ${parts > 1 ? `This is part ${k + 1} of ${parts}: cover a different part of the source from the others. ` : 'Cover the whole source, not just the start. '}Make wrong options plausible. Write maths as $latex$. No duplicate questions.${list.length ? ` Already asked (do not repeat): ${list.map(x => x.q.slice(0, 50)).join(' | ')}` : ''}`
+        const user = src === 'topic' ? `Topic: ${topic}` : `Source material:\n${text}${imgs.length ? '\n(see attached images too)' : ''}`
+        const got = await askJSON<unknown>(ask, sys, [{ role: 'user', content: user, ...(imgs.length ? { images: imgs } : {}) }], j => cleanQs(j, true).length > 0)
+        list.push(...cleanQs(got, true).slice(0, n))
+      }
       if (list.length < 2) throw new Error('The AI’s reply couldn’t be read as a quiz. Try again.')
       const name = (src === 'note' ? note.title : src === 'topic' ? topic : src === 'file' ? files[0]?.name.replace(/\.\w+$/, '') : src === 'pick' ? (picked.length > 1 ? `${notes.find(n => n.id === picked[0])?.title} + ${picked.length - 1} more` : notes.find(n => n.id === picked[0])?.title) : 'Pasted text') || 'Quiz'
       const id = uid('q'), s = [{ id, title: name + ' quiz', qs: list, best: -1, plays: 0, at: Date.now() }, ...saved]
