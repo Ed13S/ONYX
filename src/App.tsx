@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
@@ -9,6 +9,7 @@ import { addUsage, ask as askProviders, aiReady, parseJSON, type Msg } from './a
 import { driveConnected, merge, signIn, syncVault, type Conflict, type InboxItem } from './drive'
 import { Editor, type Placement } from './Editor'
 import { MapCanvas } from './MindMap'
+import { QuizMode } from './Quiz'
 import { Studio } from './Studio'
 import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
@@ -47,7 +48,7 @@ export default function App() {
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz'>(null)
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
@@ -269,6 +270,7 @@ export default function App() {
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'Study', label: 'Quiz me (quiz mode)', run: () => setModal('quiz') },
     { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
     { group: 'Create', label: 'Fix spelling and grammar in this note (AI)', run: () => fixText() },
     { group: 'Create', label: 'Add equation block to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
@@ -356,6 +358,7 @@ export default function App() {
               <div className="sec">Notes</div>
               {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
                 : children(null).map(n => <TreeRow key={n.id} n={n} depth={0} />)}
+              <button className="quiz-side" onClick={() => setModal('quiz')}><GraduationCap size={15} /> Quiz mode</button>
               <div className="sec">Mind maps <button className="icon" title="New mind map" onClick={() => setModal('newmap')}><Plus size={14} /></button></div>
               {vault.maps.filter(m => !query || m.title.toLowerCase().includes(query.toLowerCase())).map(m => (
                 <div key={m.id} className={'tree-item ' + (inMap && m.id === activeMapId ? 'sel' : '')} onClick={() => openMapId(m.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'map', id: m.id }) }}>
@@ -389,7 +392,7 @@ export default function App() {
         {drawer && (
           <aside className="drawer">
             <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
-              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
+              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
               onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
               onDraft={draft} />
@@ -402,6 +405,7 @@ export default function App() {
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
+      {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
       {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}
         onBlank={t => { addMap(BLANK_MAP(t)); setModal(null) }}

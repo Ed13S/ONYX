@@ -18,6 +18,7 @@ interface Props {
   onDraft: (title: string, blocks: Block[]) => void
   onSvg: (svg: string, name: string) => void
   onAIDiagram: () => void
+  onQuiz: () => void
   onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
@@ -165,7 +166,7 @@ function localCards(note: Note): Card[] {
   return out
 }
 
-function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setTab, onAIDiagram }: Props) {
+function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setTab, onAIDiagram, onQuiz }: Props) {
   const [busy, setBusy] = useState<string | null>(null)
   const [err, setErr] = useState('')
   const [review, setReview] = useState(false)
@@ -200,6 +201,7 @@ function StudyPane({ note, notes, settings, ask, onCards, onDraft, openMap, setT
     { k: 'Cornell notes', icon: <FileText size={18} />, title: 'Cornell notes', sub: 'Cues, notes and summary', ai: true, go: () => summary('Cornell notes', 'Rewrite this as Cornell notes: a "## Cues" list, a "## Notes" section with subsections, and a "## Summary".') },
     { k: 'Cheat sheet', icon: <BookOpen size={18} />, title: 'Exam cheat sheet', sub: 'Formulas and must-know facts', ai: true, go: () => summary('Cheat sheet', 'Make a one-page exam cheat sheet with key formulas and must-know facts only.') },
     { k: 'Summary', icon: <FileText size={18} />, title: 'Topic summary', sub: 'Short revision summary', ai: true, go: () => summary('Summary', 'Write a concise revision summary with headings and bullet points.') },
+    { k: 'quiz', icon: <GraduationCap size={18} />, title: 'Quiz mode', sub: 'Practice or timed exam from this note, a file or a topic', ai: true, go: onQuiz },
     { k: 'audio', icon: <Headphones size={18} />, title: 'Audio overview', sub: 'Two-host study podcast you can listen to', ai: true, go: podcast },
   ]
   return (
