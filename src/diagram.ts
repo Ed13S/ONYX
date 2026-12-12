@@ -102,3 +102,29 @@ export async function genFlow(ask: Ask, topic: string, context: string): Promise
     edges: edges.map(e => ({ id: uid('e'), from: nid(e.from), to: nid(e.to), bx: 0, by: 0, ...(e.label ? { label: e.label } : {}) })),
   }
 }
+
+// ---------- interactive simulations / animations (single-file HTML, run in a locked-down iframe) ----------
+export function extractHtml(text: string): string | null {
+  const m = text.match(/```(?:html)?\s*\n([\s\S]*?)```/i), src = (m ? m[1] : text).trim()
+  const i = src.search(/<!doctype html|<html[\s>]/i); const doc = i >= 0 ? src.slice(i) : ''
+  return doc.length > 200 && /<(script|canvas|svg)/i.test(doc) ? doc : null
+}
+const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>`
+/** The document the iframe loads: no network, no storage, no navigation, just the simulation. */
+export const simDoc = (html: string) => /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + CSP) : html.replace(/<html[^>]*>/i, m => m + '<head>' + CSP + '</head>')
+
+const SIM_RULES = 'Reply with ONLY one complete HTML document. Rules: vanilla JavaScript with <canvas> or inline SVG; NO external resources of any kind (no CDN, fonts, images, fetch); width 100% and responsive down to 360px; touch friendly (pointer events, large sliders); dark theme (background #161617, text #ececef, accent #7c8cff, font system-ui); a <title>; labelled controls (sliders for the key variables, Play/Pause and Reset buttons); live numeric readouts with units; show the governing formula; animate with requestAnimationFrame and stop when paused; scientifically accurate; compact (under 200 lines).'
+export async function genSim(ask: Ask, what: string, context: string): Promise<string> {
+  const r = await ask('You build small interactive educational simulations and animations that make a concept click for students. ' + SIM_RULES,
+    [{ role: 'user', content: `Build an interactive simulation or animation of: ${what}${context ? `\n\nThe student's notes (match their level and terms):\n${context.slice(0, 4000)}` : ''}` }])
+  const html = extractHtml(r.text)
+  if (!html) throw new Error('The AI did not return a working simulation. Try a simpler description.')
+  if (!/<\/html>/i.test(html)) throw new Error('The simulation was cut off (the AI hit its length limit). Try a simpler description or a stronger model.')
+  return html
+}
+export async function tweakSim(ask: Ask, html: string, instruction: string): Promise<string> {
+  const r = await ask('You edit an existing HTML simulation. Apply the requested change and return the COMPLETE updated document. ' + SIM_RULES, [{ role: 'user', content: `Change: ${instruction}\n\nCurrent document:\n${html}` }])
+  const out = extractHtml(r.text)
+  if (!out || !/<\/html>/i.test(out)) throw new Error('The AI’s edit came back incomplete. Try again.')
+  return out
+}

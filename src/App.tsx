@@ -15,7 +15,7 @@ import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './Diagram'
-import { genMindmap, genTopic, genIcon, writePage, type PageJob } from './diagram'
+import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
@@ -280,6 +280,35 @@ export default function App() {
     setView('note'); notify('Diagram added to your note.')
   }
 
+  const insertSim = (html: string, noteId = activeIdRef.current) => {
+    patchNote(noteId, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), block('sim', html), block('p', '')] }))
+    setView('note'); notify('Simulation added to your note.')
+  }
+  const [diagKind, setDiagKind] = useState<'sim' | undefined>()
+  // one visual of each kind, chosen by the AI to fit this note
+  const addVisuals = async (id = activeIdRef.current, quiet = false) => {
+    const n = vaultRef.current.notes.find(x => x.id === id); if (!n) return
+    if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings first.')
+    const txt = noteText(n); if (txt.split(/\s+/).length < 30) return quiet ? undefined : notify('Write or generate some of the note first.')
+    if (!quiet) notify(`Making a diagram and a simulation for “${n.title || 'Untitled'}”…`)
+    const ask = `the single most helpful visual for “${n.title}”`
+    try {
+      const svg = await genSvg(askAI, ask, txt); const fid = uid('f'), blob = new Blob([svg], { type: 'image/svg+xml' }); await putFile(fid, blob)
+      patchNote(id, x => ({ blocks: [...x.blocks, block('file', 'diagram.svg', { file: { id: fid, name: 'diagram.svg', mime: 'image/svg+xml', size: blob.size } })] }))
+    } catch { /* keep going: the simulation may still work */ }
+    try { const html = await genSim(askAI, `the key idea of “${n.title}” so a student can play with it`, txt); patchNote(id, x => ({ blocks: [...x.blocks, block('sim', html)] })) }
+    catch (e) { if (!quiet) notify('Couldn’t build the simulation: ' + (e as Error).message) }
+  }
+  const addMapVisuals = async () => {
+    if (!map) return notify('Open a mind map first.')
+    const ids = map.nodes.map(n => n.noteId).filter((x): x is string => !!x)
+    if (!ids.length) return notify('This map has no linked pages.')
+    if (!confirm(`Add an AI diagram and simulation to ${ids.length} pages? This makes up to ${ids.length * 2} AI requests and runs in the background.`)) return
+    notify('Adding visuals in the background…')
+    let i = 0; const w = async () => { while (i < ids.length) await addVisuals(ids[i++], true) }
+    await Promise.all([w(), w()]); notify('Visuals added to the map’s pages.')
+  }
+
   // ---- AI spelling & grammar (whole note or one block), with undo
   const fixText = async (blockId?: string) => {
     if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings to use AI spelling fixes.')
@@ -361,6 +390,15 @@ export default function App() {
   }, [settings.syncMode, settings.syncInterval])
   useEffect(() => { const f = () => setStatus(s => s === 'Offline' ? 'Reconnect' : s), g = () => setStatus('Offline'); addEventListener('online', f); addEventListener('offline', g); return () => { removeEventListener('online', f); removeEventListener('offline', g) } }, [])
 
+  // iPad / iPhone: the free way to "install" ONYX is Safari's Add to Home Screen (it then runs full screen, offline-capable)
+  useEffect(() => {
+    try {
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      const standalone = (navigator as unknown as { standalone?: boolean }).standalone || matchMedia('(display-mode: standalone)').matches
+      if (ios && !standalone && !localStorage.getItem('onyx.iosHint')) { localStorage.setItem('onyx.iosHint', '1'); setTimeout(() => notify('Install ONYX: tap the Share button in Safari, then “Add to Home Screen”.'), 4000) }
+    } catch { /* private mode */ }
+  }, [])
+
   // ---- shortcuts
   useEffect(() => {
     const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,math-field,.cm-editor')
@@ -384,6 +422,9 @@ export default function App() {
     { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
     { group: 'Create', label: 'Write out all thin pages in this map (AI)', run: writeMapPages },
     { group: 'Study', label: 'Quiz me (quiz mode)', run: () => setModal('quiz') },
+    { group: 'Create', label: 'AI simulation or animation', run: () => { setDiagKind('sim'); setModal('diagram') } },
+    { group: 'Create', label: 'Add a diagram + simulation to this note (AI)', run: () => addVisuals() },
+    { group: 'Create', label: 'Add visuals to every page in this map (AI)', run: addMapVisuals },
     { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
     { group: 'Create', label: 'Fix spelling and grammar in this note (AI)', run: () => fixText() },
     { group: 'Create', label: 'Add equation block to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
@@ -507,14 +548,14 @@ export default function App() {
                 onTitle={title => patchNote(note.id, () => ({ title }))}
                 onOpenNote={open} onCreateNote={createNote} onOpenMap={openMapId}
                 onNewMap={k => addMap(k === 'note' ? seedMap(note, vault.notes) : BLANK_MAP(note.title ? note.title + ' map' : 'New map', note.id), false)}
-                onAIDiagram={() => setModal('diagram')} autoCorrect={settings.autoCorrect} onFix={fixText} />
+                onAIDiagram={k => { setDiagKind(k); setModal('diagram') }} onTweakSim={(html, ins) => tweakSim(askAI, html, ins)} autoCorrect={settings.autoCorrect} onFix={fixText} />
               <div className="meta">Edited {timeAgo(note.updatedAt)} · {note.blocks.reduce((s, b) => s + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0)} words</div>
             </div></div>}
         </main>
         {drawer && (
           <aside className="drawer">
             <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
-              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onSvg={insertSvg} onAIDiagram={() => setModal('diagram')}
+              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onSvg={insertSvg} onSim={h => insertSim(h)} onAIDiagram={() => { setDiagKind(undefined); setModal('diagram') }}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
               onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
               onDraft={draft} />
@@ -539,7 +580,7 @@ export default function App() {
           </div></Modal>
       })()}
       {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
-      {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
+      {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onSim={h => insertSim(h)} initial={diagKind} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}
         onBlank={t => { addMap(BLANK_MAP(t)); setModal(null) }}
         onFromNote={id => { const n = vault.notes.find(x => x.id === id)!; addMap(seedMap(n, vault.notes)); setModal(null) }}

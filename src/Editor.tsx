@@ -1,8 +1,8 @@
+import { Sim } from './Sim'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlignLeft, ArrowDown, ArrowUp, CheckSquare, ChevronRight, Copy, FileUp, GripVertical, Heading1, Heading2, Heading3, Link2, List, MessageSquareQuote,
-  Network, Plus, Sigma, Trash2, ListCollapse, Download, Sparkles, Variable,
-} from 'lucide-react'
+  Network, Plus, Sigma, Trash2, ListCollapse, Download, Sparkles, Variable, ImagePlus, Play } from 'lucide-react'
 import type { Block, BlockType, MindMap, Note } from './types'
 import { block, textToBlocks, uid } from './store'
 import { ContextMenu, NotePicker, Modal, useLongPress, type MenuItem } from './ui'
@@ -20,12 +20,13 @@ interface Props {
   onCreateNote: (title: string, placement: Placement, parentId: string) => Promise<Note>
   onOpenMap: (id: string) => void
   onNewMap: (kind: 'note' | 'blank') => MindMap
-  onAIDiagram: () => void
+  onAIDiagram: (kind?: 'sim') => void
+  onTweakSim: (html: string, instruction: string) => Promise<string>
   autoCorrect: boolean
   onFix: (blockId?: string) => void
 }
 
-type Kind = BlockType | 'inline' | 'aidiagram'
+type Kind = BlockType | 'inline' | 'aidiagram' | 'media' | 'aisim'
 const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: string }[] = [
   { type: 'p', label: 'Text', hint: 'Plain paragraph', icon: <AlignLeft size={16} />, kw: 'text paragraph' },
   { type: 'h1', label: 'Heading', hint: 'Big section title', icon: <Heading1 size={16} />, kw: 'heading title h1' },
@@ -38,8 +39,10 @@ const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: str
   { type: 'equation', label: 'Equation block', hint: 'Big centred equation', icon: <Sigma size={16} />, kw: 'equation math formula display' },
   { type: 'toggle', label: 'Dropdown', hint: 'Hide an answer until clicked', icon: <ListCollapse size={16} />, kw: 'dropdown toggle collapse' },
   { type: 'link', label: 'Link to note', hint: 'Connect another note', icon: <Link2 size={16} />, kw: 'link note page' },
+  { type: 'media', label: 'Image or video', hint: 'Add from your photos, camera or files', icon: <ImagePlus size={16} />, kw: 'image video photo picture camera movie media' },
   { type: 'file', label: 'File', hint: 'Attach any file', icon: <FileUp size={16} />, kw: 'file attachment image pdf upload' },
   { type: 'map', label: 'Mind map', hint: 'Insert or create a map', icon: <Network size={16} />, kw: 'mind map diagram' },
+  { type: 'aisim', label: 'AI simulation', hint: 'Interactive animation you can play with', icon: <Play size={16} />, kw: 'ai simulation animation interactive simulate animate demo' },
   { type: 'aidiagram', label: 'AI diagram', hint: 'Draw one with AI', icon: <Sparkles size={16} />, kw: 'ai diagram draw flowchart picture illustration' },
 ]
 const TEXTY: BlockType[] = ['p', 'h1', 'h2', 'h3', 'bullet', 'todo', 'callout']
@@ -82,8 +85,10 @@ export function Editor(p: Props) {
   const makeType = (id: string, type: Kind) => {
     const b = blocksRef.current.find(x => x.id === id)!
     if (type === 'aidiagram') { p.onAIDiagram(); return }
+    if (type === 'aisim') { p.onAIDiagram('sim'); return }
+    if (type === 'media') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = 'image/*,video/*'; fileInput.current?.click(); return }
     if (type === 'inline') { openInlineMath(id); return }
-    if (type === 'file') { fileTarget.current = id; fileInput.current?.click(); return }
+    if (type === 'file') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = ''; fileInput.current?.click(); return }
     const extra: Partial<Block> = type === 'equation' ? { latex: b.latex || '' } : type === 'toggle' ? { body: b.body || '', open: true } : {}
     const text = ['equation', 'link', 'map'].includes(type) ? '' : b.text
     patch(id, { type, text, ...extra }); setFocus({ id, pos: 'end' })
@@ -129,6 +134,7 @@ export function Editor(p: Props) {
     const blank = !b.text.trim()
     if (type === 'inline') return openInlineMath(id)
     if (type === 'aidiagram') return p.onAIDiagram()
+    if (type === 'aisim') return p.onAIDiagram('sim')
     if (blank) makeType(id, type)
     else { const nb = block('p'); insertAfter(id, nb); setTimeout(() => makeType(nb.id, type), 0) }
   }
@@ -256,6 +262,7 @@ export function Editor(p: Props) {
               <NotePicker notes={notes} exclude={note.id} placeholder="Search or type a new note name…"
                 onPick={n => patch(b.id, { ref: n.id, text: n.title })} onCreate={t => setPlacing({ id: b.id, title: t })} /></div>)}
           {b.type === 'file' && b.file && <FilePreview b={b} onRemove={() => { delFile(b.file!.id); remove(b.id) }} />}
+          {b.type === 'sim' && <Sim html={b.text} onRemove={() => remove(b.id)} onTweak={async ins => patch(b.id, { text: await p.onTweakSim(b.text, ins) })} />}
           {b.type === 'map' && <MapBlock b={b} maps={p.maps} onPick={m => patch(b.id, { ref: m.id })} onNew={k => patch(b.id, { ref: p.onNewMap(k).id })} onOpen={p.onOpenMap} />}
         </Shell>
       ))}

@@ -6,7 +6,7 @@ import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
 import { Md } from './Md'
 import { attachmentPrompt, extract, type Attachment } from './extract'
-import { extractSvg } from './diagram'
+import { extractHtml, extractSvg } from './diagram'
 
 export type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
 export type Notify = (text: string, action?: { label: string; run: () => void }) => void
@@ -19,6 +19,7 @@ interface Props {
   onSvg: (svg: string, name: string) => void
   onAIDiagram: () => void
   onQuiz: () => void
+  onSim: (html: string) => void
   onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
@@ -37,7 +38,7 @@ export function Studio(p: Props) {
   )
 }
 
-function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild }: Props) {
+function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild, onSim }: Props) {
   const store = useRef<Record<string, Chat[]>>({})
   const [, force] = useState(0)
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
@@ -79,8 +80,9 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
       const r = await ask(sys, api)
       let extra = ''
       if (auto) {
-        const svg = extractSvg(r.text)
-        if (svg) { onSvg(svg, 'diagram'); extra = '\n\n*Diagram added to your note.*' }
+        const svg = extractSvg(r.text), html = !svg && /```html/i.test(r.text) ? extractHtml(r.text) : null
+        if (html) { onSim(html); extra = '\n\n*Simulation added to your note.*' }
+        else if (svg) { onSvg(svg, 'diagram'); extra = '\n\n*Diagram added to your note.*' }
         else if (/\b(write|make|create|generate|turn)\b[^.?]*\bnotes?\b/i.test(text) && r.text.length > 300) { onDraft(firstHeading(r.text) || note.title + ' notes', textToBlocks(r.text)); extra = '\n\n*Saved to your vault as a draft.*' }
       }
       store.current[note.id] = [...hist, { role: 'assistant', content: r.text + extra, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
@@ -115,7 +117,7 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
           <div key={i} className={'msg ' + m.role}>
             <div className="bubble">
               {m.files?.map(f => <span key={f} className="fchip"><FileText size={12} /> {f}</span>)}
-              {m.role === 'user' ? (m.display ?? m.content) : <Md text={m.content} onSvg={svg => onSvg(svg, 'diagram')} />}
+              {m.role === 'user' ? (m.display ?? m.content) : <Md text={m.content} onSvg={svg => onSvg(svg, 'diagram')} onSim={onSim} />}
             </div>
             {m.role === 'assistant' && i > 0 && <div className="msg-foot">
               {m.pivot && <span className="pivot" title="Primary provider failed">via {m.meta}</span>}

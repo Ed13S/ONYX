@@ -1,6 +1,7 @@
 import type { Block, BlockType, MindMap, Note, Provider, ProviderKind, Settings, Vault } from './types'
 
 import { layoutMap } from './layout'
+export const simTitle = (html: string) => html.match(/<title>([^<]*)<\/title>/i)?.[1]?.trim() || 'Simulation'
 export const uid = (p = 'id') => p + '-' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3)
 export const block = (type: BlockType, text = '', extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, text, ...extra })
 
@@ -94,6 +95,7 @@ export function blocksToText(blocks: Block[]): string {
       case 'equation': return `$$${b.latex || ''}$$`
       case 'toggle': return `<details><summary>${b.text}</summary>\n${b.body || ''}\n</details>`
       case 'link': return `[[${b.text}]]`
+      case 'sim': return `[Interactive simulation: ${simTitle(b.text)}]`
       case 'file': return b.file ? `[${b.file.name}](attachments/${b.file.name})` : ''
       case 'map': return ''
       default: return b.text

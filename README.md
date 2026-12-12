@@ -59,3 +59,12 @@ Everything below runs in your browser with nothing to install. My main site is <
 ## Licence
 
 All rights reserved. You may use ONYX through the link above, or open an unmodified copy on your own device for personal use. You may not copy, modify, host or redistribute it. Suggestions are welcome: [open an issue](https://github.com/Ed13S/ONYX/issues). Full terms in [LICENSE](LICENSE).
+
+## Install on iPad / iPhone (free, no Xcode)
+Open the site in **Safari**, tap **Share → Add to Home Screen**. ONYX then launches full screen like an app, keeps working offline, and uses the same Google sign-in. (Safari is required on iOS; Chrome on iPad can't install web apps.)
+
+## Desktop apps (Mac / Windows)
+Run **Actions → Desktop apps → Run workflow** (or push a `v*` tag). Download the `.dmg` / `.exe` from the run's artifacts or the release. The apps are unsigned: on Mac, right-click → Open the first time. Add `http://localhost:47321` to your Google OAuth client's *Authorized JavaScript origins* so sign-in works in the desktop app.
+
+## Connect outside AI tools (MCP, free)
+Download `onyx-mcp.mjs` (Settings → Outside AI), point your MCP-capable AI app at it, and choose the same inbox folder in ONYX. See Settings → Outside AI for the config snippet.

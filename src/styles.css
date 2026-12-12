@@ -202,3 +202,13 @@ button{touch-action:manipulation}
 .mv-list{max-height:55vh;overflow:auto;display:grid;gap:2px}.mv-list button{display:flex;align-items:center;gap:8px;text-align:left;justify-content:flex-start;width:100%}.mv-list button:disabled{opacity:.35}
 
 .selbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 10px;border-bottom:1px solid var(--line);font-size:13px}.selbar b{flex:1;min-width:80px}.selbar button{padding:4px 9px;font-size:12px}.selbar .danger{color:var(--danger);border-color:var(--danger)}.selbox{margin:0 6px 0 0;accent-color:var(--accent)}.side-top .icon.on{color:var(--accent)}
+
+/* ---------- simulations ---------- */
+.sim{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--panel);margin:10px 0}
+.sim-head{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line)}.sim-head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sim-head button{padding:5px;border:0;background:transparent;color:var(--muted)}.sim-head button:hover{color:var(--text)}
+.sim-tag{font-size:11px;color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent);padding:2px 8px;border-radius:99px}
+.sim-frame{resize:vertical;overflow:auto;min-height:220px;background:#161617}.sim iframe{display:block;width:100%;border:0;background:#161617}
+.sim-tweak{display:flex;gap:6px;padding:8px 10px;flex-wrap:wrap;border-bottom:1px solid var(--line)}.sim-tweak input{flex:1;min-width:160px}
+.sim-code{margin:0;max-height:320px;overflow:auto;padding:12px;font-size:12px;border-top:1px solid var(--line)}
+.file video,.file img{max-width:100%;border-radius:10px}.file video{width:100%;max-height:70vh;background:#000}

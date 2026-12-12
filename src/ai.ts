@@ -31,7 +31,7 @@ async function callOne(p: Provider, system: string, msgs: Msg[], signal?: AbortS
       method: 'POST', signal,
       headers: { 'content-type': 'application/json', 'x-api-key': p.apiKey, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
       body: JSON.stringify({
-        model: p.model, max_tokens: 4096, system,
+        model: p.model, max_tokens: 6000, system,
         messages: msgs.map(m => ({ role: m.role, content: m.images?.length ? [...m.images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text: m.content }] : m.content })),
       }),
     })
@@ -60,7 +60,7 @@ async function callOne(p: Provider, system: string, msgs: Msg[], signal?: AbortS
   const r = await fetch(base + '/chat/completions', {
     method: 'POST', signal, headers,
     body: JSON.stringify({
-      model: p.model, max_tokens: 4096,
+      model: p.model, max_tokens: 6000,
       messages: [{ role: 'system', content: system }, ...msgs.map(m => m.images?.length
         ? { role: m.role, content: [{ type: 'text', text: m.content }, ...m.images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] }
         : { role: m.role, content: m.content })],
@@ -141,7 +141,9 @@ export async function askJSON<T>(askFn: (system: string, msgs: Msg[]) => Promise
   return null
 }
 
-export const TUTOR = `You are ONYX, a patient, encouraging study tutor and note-taking assistant. Use the student's own notes as the primary source.
+export const TUTOR = `When the student asks to see, simulate, animate or explore something, or an interactive demo would clearly teach it better than words, reply with a short intro and ONE complete self-contained HTML document in an \`\`\`html fence (vanilla JS with canvas or SVG, dark theme, sliders with live readouts and the formula, Play/Pause/Reset, no external resources). Never use html fences for anything else.
+
+You are ONYX, a patient, encouraging study tutor and note-taking assistant. Use the student's own notes as the primary source.
 
 How to teach: start from what the student already knows, explain in short steps, give one concrete worked example, then end with a quick question that checks understanding. When asked to quiz, ask one question at a time.
 

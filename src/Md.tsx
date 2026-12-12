@@ -1,3 +1,5 @@
+import { Sim } from './Sim'
+import { extractHtml } from './diagram'
 import { Fragment, type ReactNode } from 'react'
 import { InlineMath } from './Equation'
 import { sanitizeSvg } from './diagram'
@@ -21,7 +23,7 @@ function inline(s: string, k: string): ReactNode[] {
   if (last < s.length) out.push(...styled(s.slice(last), k + 'e')); return out
 }
 
-export function Md({ text, onSvg }: { text: string; onSvg?: (svg: string) => void }) {
+export function Md({ text, onSvg, onSim }: { text: string; onSvg?: (svg: string) => void; onSim?: (html: string) => void }) {
   const lines = norm(text).split('\n'); const els: ReactNode[] = []
   let list: { ordered: boolean; items: ReactNode[] } | null = null; let i = 0; let key = 0
   const flush = () => { if (list) { const L = list; els.push(L.ordered ? <ol key={key++}>{L.items}</ol> : <ul key={key++}>{L.items}</ul>); list = null } }
@@ -32,6 +34,7 @@ export function Md({ text, onSvg }: { text: string; onSvg?: (svg: string) => voi
       while (i < lines.length && !/^```/.test(lines[i].trim())) body.push(lines[i++]); i++
       const src = body.join('\n')
       if (lang === 'svg' || /^\s*<svg/i.test(src)) els.push(<figure key={key++} className="svgfig"><div dangerouslySetInnerHTML={{ __html: sanitizeSvg(src) }} />{onSvg && <button className="btn" onClick={() => onSvg(sanitizeSvg(src))}>Add diagram to note</button>}</figure>)
+      else if ((lang === 'html' || /^\s*<!doctype html/i.test(src)) && extractHtml('```html\n' + src + '\n```')) els.push(<div key={key++}><Sim html={src} compact />{onSim && <button className="btn" onClick={() => onSim(src)}>Add simulation to note</button>}</div>)
       else els.push(<pre key={key++}><code>{src}</code></pre>)
       continue
     }
