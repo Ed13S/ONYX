@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Contrast, Sparkles,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, CheckSquare, Contrast, Sparkles,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
@@ -153,14 +153,32 @@ export default function App() {
   }, [])
 
   const newNote = async (parent: string | null = null) => { const n = await createNote('', parent ? 'child' : 'independent', parent || ''); open(n.id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.focus(), 50) }
-  const deleteNote = (id: string) => {
-    const n = vault.notes.find(x => x.id === id)!
-    if (vault.notes.length === 1) return notify('You need at least one note.')
-    if (!confirm(`Delete “${n.title || 'Untitled'}”? Notes inside it move up one level.`)) return
-    pushHistory(n)
-    setVault(v => ({ ...v, notes: v.notes.filter(x => x.id !== id).map(x => x.parentId === id ? { ...x, parentId: n.parentId } : x) }))
-    if (activeId === id) setActive(vault.notes.find(x => x.id !== id)!.id)
+  // deleting a note also deletes everything inside it; Undo brings it all back
+  const [sel, setSel] = useState<string[] | null>(null)
+  const withInside = (ids: string[]) => {
+    const out = new Set(ids)
+    for (let grew = true; grew;) { grew = false; for (const n of vaultRef.current.notes) if (n.parentId && out.has(n.parentId) && !out.has(n.id)) { out.add(n.id); grew = true } }
+    return out
   }
+  const deleteMany = (ids: string[]) => {
+    const gone = withInside(ids), all = vaultRef.current.notes, victims = all.filter(n => gone.has(n.id)); if (!victims.length) return
+    const inside = victims.length - ids.length
+    const first = victims[0]
+    const msg = victims.length === 1 ? `Delete “${first.title || 'Untitled'}”?` : `Delete ${ids.length} ${ids.length === 1 ? 'note' : 'notes'}${inside > 0 ? ` and the ${inside} inside ${ids.length === 1 ? 'it' : 'them'}` : ''} (${victims.length} total)?`
+    if (!confirm(msg + ' You can undo this right after.')) return
+    const prevActive = activeIdRef.current; victims.forEach(pushHistory)
+    let keep = all.filter(n => !gone.has(n.id)), placeholder = ''
+    if (!keep.length) { const t = Date.now(); placeholder = uid('n'); keep = [{ id: placeholder, title: 'Untitled', parentId: null, tags: [], createdAt: t, updatedAt: t, cards: [], blocks: [block('p', '')] } as Note] }
+    setVault(v => ({ ...v, notes: keep }))
+    if (gone.has(prevActive)) { setActive(keep[0].id); setView('note') }
+    setSel(null)
+    notify(`Deleted ${victims.length} ${victims.length === 1 ? 'note' : 'notes'}.`, { label: 'Undo', run: () => { setVault(v => ({ ...v, notes: [...v.notes.filter(n => n.id !== placeholder), ...victims] })); setActive(prevActive) } })
+  }
+  const deleteNote = (id: string) => deleteMany([id])
+  const toggleSel = (id: string) => setSel(cur => {
+    const group = withInside([id]), c = cur || [], on = !c.includes(id)
+    return on ? [...new Set([...c, ...group])] : c.filter(x => !group.has(x))
+  })
   const duplicate = (id: string) => { const n = vault.notes.find(x => x.id === id)!; const c: Note = { ...n, id: uid('n'), title: n.title + ' copy', blocks: n.blocks.map(b => ({ ...b, id: uid('b') })), mapId: undefined, createdAt: Date.now(), updatedAt: Date.now() }; setVault(v => ({ ...v, notes: [...v.notes, c] })); open(c.id) }
   const reparent = (id: string, parent: string | null) => {
     let p = parent; while (p) { if (p === id) return; p = vault.notes.find(n => n.id === p)?.parentId ?? null }
@@ -377,7 +395,8 @@ export default function App() {
     return <>
       <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel ' : '') + (overId === n.id ? 'over' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable {...lp}
         onDragStart={() => setDragId(n.id)} onDragOver={e => { e.preventDefault(); if (dragId && dragId !== n.id) setOverId(n.id) }} onDragLeave={() => setOverId(null)} onDrop={e => { e.preventDefault(); e.stopPropagation(); if (dragId && dragId !== n.id) reparent(dragId, n.id); setDragId(null); setOverId(null) }}
-        onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
+        onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
+        {sel && <input type="checkbox" className="selbox" checked={sel.includes(n.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSel(n.id)} />}
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
         <FileText size={14} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
         <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
@@ -436,10 +455,15 @@ export default function App() {
         {sidebar && (
           <aside className="sidebar">
             <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div>
+              <button className={'icon ' + (sel ? 'on' : '')} title="Select notes" onClick={() => setSel(x => x ? null : [])}><CheckSquare size={16} /></button>
               <button className="icon" title="New note" onClick={() => newNote(null)}><Plus size={17} /></button></div>
+            {sel && <div className="selbar"><b>{sel.length} selected</b>
+              <button onClick={() => setSel(sel.length === vault.notes.length ? [] : vault.notes.map(n => n.id))}>{sel.length === vault.notes.length ? 'Select none' : 'Select all'}</button>
+              <button className="danger" disabled={!sel.length} onClick={() => deleteMany(sel)}><Trash2 size={13} /> Delete</button>
+              <button onClick={() => setSel(null)}>Cancel</button></div>}
             <div className="tree" onDragOver={e => e.preventDefault()} onDrop={() => { if (dragId) reparent(dragId, null); setDragId(null) }}>
               <div className="sec">Notes</div>
-              {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
+              {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
                 : children(null).map(n => <TreeRow key={n.id} n={n} depth={0} />)}
               <button className="quiz-side" onClick={() => setModal('quiz')}><GraduationCap size={15} /> Quiz mode</button>
               <div className="sec">Mind maps <button className="icon" title="New mind map" onClick={() => setModal('newmap')}><Plus size={14} /></button></div>
