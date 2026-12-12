@@ -1,22 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Check, ChevronDown, Clock, Download, FileUp, Flag, Layers, Loader2, Play, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
 import type { Card, Note, Settings } from './types'
-import { aiReady, askJSON } from './ai'
+import { aiReady } from './ai'
 import { noteText, uid } from './store'
 import { Md } from './Md'
 import { attachmentPrompt, extract, type Attachment } from './extract'
 import type { Ask } from './Studio'
+import { cleanQs, generateQuiz, loadSaved, norm, shuffle, storeSaved as store, type Q, type QType, type Saved } from './quizgen'
 
-type QType = 'mc' | 'tf' | 'short' | 'fill'
-interface Q { t: QType; q: string; o?: string[]; a: number | string; e?: string }
-interface Saved { id: string; title: string; qs: Q[]; best: number; plays: number; at: number }
 type Ans = number | string | undefined
-const LS = 'onyx.quizzes.v1'
-const loadSaved = (): Saved[] => { try { return JSON.parse(localStorage.getItem(LS) || '[]') } catch { return [] } }
-const store = (s: Saved[]) => { try { localStorage.setItem(LS, JSON.stringify(s.slice(0, 40))) } catch { /* full */ } }
 
-const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}\s.]/gu, '').replace(/\s+/g, ' ').trim()
-const shuffle = <T,>(a: T[]) => { const b = [...a]; for (let i = b.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]] } return b }
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /** true / false for auto-graded types, null when the student has to mark it themselves. */
@@ -25,25 +18,6 @@ function grade(q: Q, a: Ans): boolean | null {
   if (q.t === 'mc' || q.t === 'tf') return a === q.a
   if (q.t === 'fill') { const g = norm(String(a)); return String(q.a).split(/\s*(?:\/|\|| or )\s*/).some(x => norm(x) === g) }
   return null
-}
-
-function cleanQs(raw: unknown, shuf: boolean): Q[] {
-  const arr = Array.isArray(raw) ? raw : (raw as { questions?: unknown[] })?.questions
-  if (!Array.isArray(arr)) return []
-  const out: Q[] = []
-  for (const r of arr as Record<string, unknown>[]) {
-    const t = String(r.t || r.type || 'mc').toLowerCase().slice(0, 2), q = String(r.q || r.question || '').trim(), e = r.e || r.explanation ? String(r.e || r.explanation) : undefined
-    if (!q) continue
-    if (t === 'tf') { const a = r.a === true || /^true$/i.test(String(r.a)); out.push({ t: 'tf', q, o: ['True', 'False'], a: a ? 0 : 1, e }) }
-    else if (t === 'mc') {
-      const o = (Array.isArray(r.o) ? r.o : Array.isArray(r.options) ? r.options : []).map(String), ai = typeof r.a === 'number' ? r.a : o.findIndex(x => norm(x) === norm(String(r.a)))
-      if (o.length < 2 || ai < 0 || ai >= o.length) continue
-      const idx = o.map((_, i) => i), order = shuf ? shuffle(idx) : idx
-      out.push({ t: 'mc', q, o: order.map(i => o[i]), a: order.indexOf(ai), e })
-    } else if (t === 'fi') { if (r.a != null) out.push({ t: 'fill', q: /_{2,}/.test(q) ? q : q + ' ____', a: String(r.a), e }) }
-    else if (r.a != null) out.push({ t: 'short', q, a: String(r.a), e })
-  }
-  return out
 }
 
 export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSettings }: {
@@ -79,16 +53,7 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
     try {
       const text = sourceText().slice(0, 14000)
       const imgs = src === 'file' ? files.filter(f => f.kind === 'image').map(f => ({ mime: f.mime, data: f.data! })) : []
-      const tdesc = { mc: 'mc (multiple choice, exactly 4 options, "a" is the index 0-3 of the right one)', tf: 'tf (true/false statement, "a" is true or false)', short: 'short (open question, "a" is a model answer in 1-2 sentences)', fill: 'fill (sentence containing ____ for the missing word or phrase, "a" is that word)' }
-      // small batches keep free/small models reliable and within their output limits
-      const parts = Math.ceil(count / 8), list: Q[] = []
-      for (let k = 0; k < parts; k++) {
-        const n = Math.min(8, count - list.length); if (n <= 0) break
-        const sys = `You write accurate, exam-quality quiz questions. Reply with ONLY a JSON array of exactly ${n} items: {"t":"mc|tf|short|fill","q":"question","o":["…"],"a":…,"e":"one short sentence explaining the answer"}. Use only these types, mixed roughly evenly: ${types.map(t => tdesc[t]).join('; ')}. Difficulty: ${diff}. ${parts > 1 ? `This is part ${k + 1} of ${parts}: cover a different part of the source from the others. ` : 'Cover the whole source, not just the start. '}Make wrong options plausible. Write maths as $latex$. No duplicate questions.${list.length ? ` Already asked (do not repeat): ${list.map(x => x.q.slice(0, 50)).join(' | ')}` : ''}`
-        const user = src === 'topic' ? `Topic: ${topic}` : `Source material:\n${text}${imgs.length ? '\n(see attached images too)' : ''}`
-        const got = await askJSON<unknown>(ask, sys, [{ role: 'user', content: user, ...(imgs.length ? { images: imgs } : {}) }], j => cleanQs(j, true).length > 0)
-        list.push(...cleanQs(got, true).slice(0, n))
-      }
+      const list = await generateQuiz(ask, { text, topic: src === 'topic' ? topic : undefined, count, types, diff, images: imgs })
       if (list.length < 2) throw new Error('The AI’s reply couldn’t be read as a quiz. Try again.')
       const name = (src === 'note' ? note.title : src === 'topic' ? topic : src === 'file' ? files[0]?.name.replace(/\.\w+$/, '') : src === 'pick' ? (picked.length > 1 ? `${notes.find(n => n.id === picked[0])?.title} + ${picked.length - 1} more` : notes.find(n => n.id === picked[0])?.title) : 'Pasted text') || 'Quiz'
       const id = uid('q'), s = [{ id, title: name + ' quiz', qs: list, best: -1, plays: 0, at: Date.now() }, ...saved]

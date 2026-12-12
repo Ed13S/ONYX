@@ -51,6 +51,8 @@ export interface Settings {
   usageLifetime: Usage
   usageWarn: number              // request threshold, 0 = off
   theme?: 'dark' | 'light' | 'auto'
+  automations?: Automation[]
+  notifyPrefs?: NotifyPrefs
   autoCorrect: boolean
   autoApply: boolean             // tutor acts on its own: builds maps, inserts diagrams, saves notes
   externalAI: boolean            // pull notes that outside AIs drop in Drive/ai-drafts
@@ -58,3 +60,14 @@ export interface Settings {
 }
 
 export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number }
+
+// ---- automations: recipes made only of actions ONYX already has
+export type Sched = { kind: 'manual' } | { kind: 'daily'; time: string } | { kind: 'weekly'; day: number; time: string }
+export type Act =
+  | { do: 'quiz'; scope: 'week' | 'note' | 'all'; count: number }
+  | { do: 'flashcards'; scope: 'week' | 'all'; count: number }
+  | { do: 'summary'; days: number }
+  | { do: 'note'; title: string; prompt: string }
+  | { do: 'remind'; text: string }
+export interface Automation { id: string; name: string; sched: Sched; acts: Act[]; notifyApp: boolean; notifyEmail: boolean; enabled: boolean; created: number; lastRun?: number }
+export interface NotifyPrefs { email: boolean; address: string }

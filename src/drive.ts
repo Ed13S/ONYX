@@ -22,12 +22,12 @@ export const driveConnected = () => !!token && Date.now() < tokenExp
 
 /** Opens the normal "Sign in with Google" popup. Needs only an OAuth Client ID (no billing). */
 export const signOut = () => { token = ''; tokenExp = 0 }
-export async function signIn(clientId: string, interactive = true, external = false): Promise<void> {
+export async function signIn(clientId: string, interactive = true, external = false, email = false): Promise<void> {
   await loadGIS()
   await new Promise<void>((res, rej) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: 'https://www.googleapis.com/auth/drive.file' + (external ? ' https://www.googleapis.com/auth/drive.readonly' : ''),
+      scope: 'https://www.googleapis.com/auth/drive.file' + (external ? ' https://www.googleapis.com/auth/drive.readonly' : '') + (email ? ' https://www.googleapis.com/auth/gmail.send' : ''),
       prompt: interactive ? 'select_account' : '',
       callback: (r: { access_token?: string; expires_in?: number; error?: string }) => {
         if (r.error || !r.access_token) return rej(new Error(r.error || 'Sign-in cancelled'))
@@ -151,4 +151,13 @@ async function pullInbox(folder: string, seen: string[]): Promise<InboxItem[]> {
     } catch { /* skip file */ }
   }
   return out
+}
+
+/** Email the user themselves (needs the gmail.send permission, opt-in). */
+export async function sendEmail(to: string, subject: string, text: string): Promise<void> {
+  if (!driveConnected()) throw new Error('Google isn’t connected right now')
+  const b64 = (x: string) => btoa(unescape(encodeURIComponent(x)))
+  const raw = b64(`To: ${to}\r\nSubject: =?UTF-8?B?${b64(subject)}?=\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${text}`).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const r = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', { method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ raw }) })
+  if (!r.ok) throw new Error('Gmail ' + r.status + (r.status === 403 ? ' (enable the Gmail API in Google Cloud and allow email in ONYX settings)' : ''))
 }
