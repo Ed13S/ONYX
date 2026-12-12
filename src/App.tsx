@@ -18,6 +18,8 @@ import { DiagramDialog, NewMapDialog } from './DiagramDialog'
 import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
+import { ImportAI } from './ImportAI'
+import { PACK_MARK, parsePack } from './pack'
 import { draftAutomation, isDue, runAutomation } from './automations'
 import { ApproveAutomation } from './Automations'
 import type { Automation } from './types'
@@ -396,6 +398,13 @@ export default function App() {
     setSettings(s => ({ ...s, inboxSeen: [...s.inboxSeen, ...items.map(i => i.id)].slice(-1000) }))
     notify(`${made.length ? `${made.length} new note${made.length > 1 ? 's' : ''}` : ''}${made.length && appended.size ? ' and ' : ''}${appended.size ? `${appended.size} addition${appended.size > 1 ? 's' : ''}` : ''} from an outside AI.`, made.length ? { label: 'Open', run: () => open(made[0].id) } : undefined)
   }
+  const [importOpen, setImportOpen] = useState<string | null>(null)
+  const importText = (text: string) => { const items = parsePack(text); if (items.length) takeInbox(items); else notify('Nothing to import.') }
+  // pasting an "ONYX pack" anywhere imports it straight away
+  useEffect(() => {
+    const h = (e: ClipboardEvent) => { const t = e.clipboardData?.getData('text/plain') || ''; if (t.includes(PACK_MARK)) { e.preventDefault(); e.stopPropagation(); importText(t) } }
+    addEventListener('paste', h, true); return () => removeEventListener('paste', h, true)
+  }, [])
   // local AI-inbox folder (written by the ONYX MCP server or anything else that saves .md files)
   const checkFolder = useCallback(async (ask = false) => { try { takeInbox(await readInbox(settingsRef.current.inboxSeen, ask)) } catch { /* folder gone */ } }, [])
   useEffect(() => { const t = setInterval(() => checkFolder(false), 15000); const f = setTimeout(() => checkFolder(false), 1500); return () => { clearInterval(t); clearTimeout(f) } }, [])
@@ -453,6 +462,7 @@ export default function App() {
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'App', label: 'Import notes from an AI (paste or drop)', run: () => setImportOpen('') },
     { group: 'App', label: 'Check the AI inbox folder now', run: () => checkFolder(true) },
     { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
     { group: 'Create', label: 'Write out all thin pages in this map (AI)', run: writeMapPages },
@@ -599,7 +609,7 @@ export default function App() {
       </div>
 
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.kind, ctx.id)} close={() => setCtx(null)} />}
-      {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)} onRunAuto={runAuto} onEmailPermission={enableEmail}
+      {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)} onImportAI={() => { setModal(null); setImportOpen('') }} onRunAuto={runAuto} onEmailPermission={enableEmail}
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
@@ -615,6 +625,7 @@ export default function App() {
           </div></Modal>
       })()}
       {pendingAuto && <ApproveAutomation a={pendingAuto} onClose={() => setPendingAuto(null)} onApprove={a => { setSettings(s => ({ ...s, automations: [...(s.automations || []), { ...a, created: Date.now() }] })); setPendingAuto(null); notify(`Saved “${a.name}”.`) }} />}
+      {importOpen !== null && <ImportAI seed={importOpen} onImport={importText} onClose={() => setImportOpen(null)} />}
       {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
       {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onSim={h => insertSim(h)} initial={diagKind} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}

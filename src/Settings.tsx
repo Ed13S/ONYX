@@ -38,8 +38,8 @@ export function ProviderCard({ p, onChange, onRemove }: { p: Provider; onChange:
   )
 }
 
-export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod, onRunAuto, onEmailPermission }: {
-  s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void; onRunAuto: (a: Automation) => void; onEmailPermission: () => Promise<void>
+export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod, onRunAuto, onEmailPermission, onImportAI }: {
+  s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void; onRunAuto: (a: Automation) => void; onEmailPermission: () => Promise<void>; onImportAI: () => void
 }) {
   const [tab, setTab] = useState<'sync' | 'ai' | 'ext' | 'auto' | 'usage' | 'keys'>('ai')
   const [add, setAdd] = useState<ProviderKind>('openai')
@@ -95,6 +95,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
         </>}
         {tab === 'auto' && <AutomationsPanel s={s} onChange={onChange} onRun={onRunAuto} onEmailPermission={onEmailPermission} />}
         {tab === 'ext' && <>
+          <EasyPanel onImport={onImportAI} />
           <McpPanel />
           <p className="muted">Let ChatGPT, Claude, Gemini or any AI that can use Google Drive add notes to ONYX. They save a file into a Drive folder, and ONYX imports it as a draft the next time it syncs.</p>
           <label className="check"><input type="checkbox" checked={s.externalAI} onChange={e => { onChange({ ...s, externalAI: e.target.checked, syncMode: e.target.checked ? 'drive' : s.syncMode }); signOut() }} /> Import notes that outside AIs save to Google Drive</label>
@@ -120,40 +121,58 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 }
 
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
+import { SKILL_TEXT } from './pack'
+import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
 function McpPanel() {
-  const [st, setSt] = useState<{ name: string; ok: boolean } | null>(null), [msg, setMsg] = useState('')
+  const [st, setSt] = useState<{ name: string; ok: boolean } | null>(null), [msg, setMsg] = useState(''), [app, setApp] = useState<McpApp>('gemini')
   const refresh = () => inboxStatus().then(setSt)
   useEffect(() => { refresh() }, [])
-  const cfg = `{
-  "mcpServers": {
-    "onyx": {
-      "command": "node",
-      "args": ["/full/path/to/onyx-mcp.mjs"],
-      "env": { "ONYX_INBOX": "/full/path/to/the/folder/you/chose" }
-    }
-  }
-}`
+  const site = location.origin + location.pathname.replace(/[^/]*$/, '')
+  const cmd = setupCommand(app, site), info = MCP_APPS.find(x => x.id === app)!
   return <div className="guide open">
     <b>Connect AI tools directly (free, no copy and paste)</b>
-    <p className="muted small">ONYX includes an MCP server. Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and other apps that support MCP can then call tools like <code>onyx_create_note</code> and <code>onyx_create_topic</code> and the notes appear here as drafts within seconds.</p>
+    <p className="muted small">ONYX includes an MCP connector. AI apps that support MCP can then call tools like <code>onyx_create_topic</code>, and the notes appear here as drafts within seconds. Needs Node 18+ (it’s just used to run one small file).</p>
     <ol>
-      <li>Pick a folder for the AI inbox (for example <code>ONYX/ai-drafts</code> in your Documents, or inside Google Drive for desktop so iPad and Safari get them too).
+      <li><b>Choose your AI app</b>
+        <div className="seg" style={{ marginTop: 6 }}>{MCP_APPS.map(x => <button key={x.id} className={app === x.id ? 'on' : ''} onClick={() => setApp(x.id)}>{x.label}</button>)}</div>
+      </li>
+      <li><b>Paste this into Terminal</b> (Mac, Linux, or Git Bash on Windows). It downloads the connector to <code>~/ONYX</code> and registers it. It keeps your other settings.
+        <pre className="code">{cmd}</pre>
+        <button className="btn" onClick={() => { navigator.clipboard.writeText(cmd); setMsg('Copied.') }}>Copy command</button> <span className="muted small">{msg}</span>
+        <p className="muted small">{info.note}</p></li>
+      <li><b>Tell ONYX where notes arrive:</b> choose the <code>ONYX/ai-drafts</code> folder in your home folder.
         {inboxSupported()
           ? <div className="row" style={{ gap: 8, marginTop: 6 }}>
-              <button className="btn" onClick={async () => { try { setMsg(''); await pickInbox(); refresh() } catch { /* cancelled */ } }}>{st ? 'Change folder' : 'Choose folder'}</button>
+              <button className="btn" onClick={async () => { try { await pickInbox(); refresh() } catch { /* cancelled */ } }}>{st ? 'Change folder' : 'Choose folder'}</button>
               {st && !st.ok && <button className="btn" onClick={async () => { await allowInbox(); refresh() }}>Allow access again</button>}
               {st && <button className="btn" onClick={async () => { await unlinkInbox(); refresh() }}>Disconnect</button>}
               {st && <span className="muted small">{st.ok ? `Watching “${st.name}”` : `“${st.name}” needs permission (browsers ask again each visit)`}</span>}
             </div>
-          : <p className="muted small">This browser can’t watch a folder (Safari, iPad). Use the Google Drive option below instead, or the ONYX desktop app.</p>}
+          : <p className="muted small">This browser can’t watch a folder (Safari, iPad). Use Chrome, Edge or the ONYX desktop app, or the Google Drive option below.</p>}
       </li>
-      <li><a href="onyx-mcp.mjs" download>Download <code>onyx-mcp.mjs</code></a> (one small file, needs Node 18+), then add ONYX to your AI app’s MCP settings with the paths filled in:
-        <pre className="code">{cfg}</pre>
-        <button className="btn" onClick={() => { navigator.clipboard.writeText(cfg); setMsg('Copied.') }}>Copy</button> <span className="muted small">{msg}</span>
-      </li>
-      <li>Claude Code instead? Run <code>claude mcp add onyx -e ONYX_INBOX=/your/folder -- node /path/to/onyx-mcp.mjs</code></li>
-      <li>Restart the AI app, then ask: “Use ONYX to make a full set of notes on transistors as switches.”</li>
+      <li>Ask your AI: “Use ONYX to make a full set of notes on transistors as switches.” {app === 'gemini' && <>In Gemini CLI you can also type <code>/onyx transistors as switches</code>.</>}</li>
+    </ol>
+    <p className="muted small">Using the Gemini or ChatGPT <i>website</i> instead? They can’t run local connectors, so use the Google Drive option below: ask them to save a Google Doc or .md file into <code>ONYX/ai-drafts</code>.</p>
+  </div>
+}
+
+// ---- easiest route: a copyable "skill" for any AI website, then paste the result into ONYX
+function EasyPanel({ onImport }: { onImport: () => void }) {
+  const [done, setDone] = useState(false)
+  return <div className="guide open">
+    <b>Easiest: use any AI website, then paste into ONYX</b>
+    <p className="muted small">Works with Gemini, ChatGPT and Claude on the web, phone and iPad. No install, no terminal.</p>
+    <ol>
+      <li>Copy the ONYX skill: <button className="btn" onClick={() => { navigator.clipboard.writeText(SKILL_TEXT); setDone(true) }}>{done ? 'Copied' : 'Copy skill'}</button></li>
+      <li>Save it once in your AI:
+        <ul>
+          <li><b>Gemini:</b> gemini.google.com → Gems → New Gem → paste into Instructions → name it “ONYX notes”.</li>
+          <li><b>ChatGPT:</b> Explore GPTs → Create (or a Project → Instructions) → paste → name it “ONYX notes”.</li>
+          <li><b>Claude:</b> Projects → New project → paste into Instructions (or add it as a Skill).</li>
+        </ul></li>
+      <li>Ask it for notes (“transistors as switches, with worked examples”). It replies with one code block. Press its <b>Copy</b> button.</li>
+      <li>Paste anywhere in ONYX (Ctrl/Cmd+V). Every page and its nesting appear as drafts. Or <button className="btn" onClick={onImport}>open the import box</button> to paste or drop a file.</li>
     </ol>
   </div>
 }
