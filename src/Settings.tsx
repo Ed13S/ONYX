@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ExternalLink, Loader2, Trash2 } from 'lucide-react'
 import type { Provider, ProviderKind, Settings, Usage } from './types'
 import { newProvider, PROVIDER_PRESETS } from './store'
@@ -93,6 +93,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
           </>}
         </>}
         {tab === 'ext' && <>
+          <McpPanel />
           <p className="muted">Let ChatGPT, Claude, Gemini or any AI that can use Google Drive add notes to ONYX. They save a file into a Drive folder, and ONYX imports it as a draft the next time it syncs.</p>
           <label className="check"><input type="checkbox" checked={s.externalAI} onChange={e => { onChange({ ...s, externalAI: e.target.checked, syncMode: e.target.checked ? 'drive' : s.syncMode }); signOut() }} /> Import notes that outside AIs save to Google Drive</label>
           {s.externalAI && <>
@@ -114,4 +115,42 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
       </div>
     </Modal>
   )
+}
+
+// ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
+import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
+function McpPanel() {
+  const [st, setSt] = useState<{ name: string; ok: boolean } | null>(null), [msg, setMsg] = useState('')
+  const refresh = () => inboxStatus().then(setSt)
+  useEffect(() => { refresh() }, [])
+  const cfg = `{
+  "mcpServers": {
+    "onyx": {
+      "command": "node",
+      "args": ["/full/path/to/onyx-mcp.mjs"],
+      "env": { "ONYX_INBOX": "/full/path/to/the/folder/you/chose" }
+    }
+  }
+}`
+  return <div className="guide open">
+    <b>Connect AI tools directly (free, no copy and paste)</b>
+    <p className="muted small">ONYX includes an MCP server. Claude Desktop, Claude Code, Cursor, ChatGPT desktop and other MCP apps can then call tools like <code>onyx_create_note</code> and <code>onyx_create_topic</code> and the notes appear here as drafts within seconds.</p>
+    <ol>
+      <li>Pick a folder for the AI inbox (for example <code>ONYX/ai-drafts</code> in your Documents, or inside Google Drive for desktop so iPad and Safari get them too).
+        {inboxSupported()
+          ? <div className="row" style={{ gap: 8, marginTop: 6 }}>
+              <button className="btn" onClick={async () => { try { setMsg(''); await pickInbox(); refresh() } catch { /* cancelled */ } }}>{st ? 'Change folder' : 'Choose folder'}</button>
+              {st && !st.ok && <button className="btn" onClick={async () => { await allowInbox(); refresh() }}>Allow access again</button>}
+              {st && <button className="btn" onClick={async () => { await unlinkInbox(); refresh() }}>Disconnect</button>}
+              {st && <span className="muted small">{st.ok ? `Watching “${st.name}”` : `“${st.name}” needs permission (browsers ask again each visit)`}</span>}
+            </div>
+          : <p className="muted small">This browser can’t watch a folder (Safari, iPad). Use the Google Drive option below instead, or the ONYX desktop app.</p>}
+      </li>
+      <li><a href="onyx-mcp.mjs" download>Download <code>onyx-mcp.mjs</code></a> (one small file, needs Node 18+), then add ONYX to your AI app’s MCP settings with the paths filled in:
+        <pre className="code">{cfg}</pre>
+        <button className="btn" onClick={() => { navigator.clipboard.writeText(cfg); setMsg('Copied.') }}>Copy</button> <span className="muted small">{msg}</span>
+      </li>
+      <li>Ask your AI: “Use ONYX to make a full set of notes on transistors as switches.”</li>
+    </ol>
+  </div>
 }

@@ -1,0 +1,22 @@
+{
+  "name": "onyx-desktop",
+  "productName": "ONYX",
+  "version": "2.0.0",
+  "description": "ONYX – local-first AI study vault (desktop)",
+  "main": "main.js",
+  "author": "Ed13S",
+  "license": "MIT",
+  "scripts": { "start": "electron .", "dist": "electron-builder" },
+  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "build": {
+    "appId": "io.github.ed13s.onyx",
+    "productName": "ONYX",
+    "directories": { "output": "release" },
+    "files": ["main.js", "dist/**/*"],
+    "icon": "build/icon.png",
+    "mac": { "category": "public.app-category.education", "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }], "identity": null },
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
+    "linux": { "target": ["AppImage"], "category": "Education" },
+    "artifactName": "ONYX-${version}-${os}-${arch}.${ext}"
+  }
+}

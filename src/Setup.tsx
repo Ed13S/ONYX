@@ -25,7 +25,7 @@ export function SetupWizard({ s, onChange, onDone }: { s: Settings; onChange: (s
   return (
     <div className="overlay setup">
       <div className="wizard">
-        <div className="wiz-top"><span className="logo">◆ ONYX</span><span className="muted">Step {stepNo} of {total}</span></div>
+        <div className="wiz-top"><span className="logo"><img src="icon.svg" alt="" width="26" height="26" style={{ verticalAlign: 'middle', marginRight: 8, borderRadius: 7 }} />ONYX</span><span className="muted">Step {stepNo} of {total}</span></div>
         {step === 0 && <>
           <h1>Where should your notes live?</h1>
           <p className="muted">You can change this at any time in Settings.</p>

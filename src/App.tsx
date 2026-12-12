@@ -17,6 +17,7 @@ import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './Diagram'
 import { genMindmap, genTopic, genIcon, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
+import { readInbox } from './inbox'
 import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
 
 const useMedia = (q: string) => {
@@ -26,16 +27,18 @@ const useMedia = (q: string) => {
 }
 const BLANK_MAP = (title: string, noteId?: string): MindMap => ({ id: uid('m'), title, nodes: [{ id: 'root', label: title, x: 0, y: 0, ...(noteId ? { noteId } : {}) }], edges: [], updatedAt: Date.now(), ...(noteId ? { noteId } : {}) })
 
-function parseDraft(i: InboxItem): { title: string; tags: string[]; blocks: Block[] } {
-  let text = i.text.replace(/^﻿/, ''), title = '', tags: string[] = []
+function parseDraft(i: InboxItem): { title: string; tags: string[]; blocks: Block[]; parent: string; append: boolean } {
+  let text = i.text.replace(/^﻿/, ''), title = '', parent = '', append = false, tags: string[] = []
   const fm = text.match(/^---\n([\s\S]*?)\n---\n?/)
   if (fm) {
     text = text.slice(fm[0].length)
     title = fm[1].match(/^title:\s*(.+)$/m)?.[1]?.replace(/^["']|["']$/g, '').trim() || ''
+    parent = fm[1].match(/^parent:\s*(.+)$/m)?.[1]?.replace(/^["']|["']$/g, '').trim() || ''
+    append = /^append:\s*true/mi.test(fm[1])
     tags = (fm[1].match(/^tags:\s*\[?(.*?)\]?$/m)?.[1] || '').split(',').map(t => t.trim()).filter(Boolean)
   }
   title ||= firstHeading(text) || i.name.replace(/\.[^.]+$/, '')
-  return { title, tags, blocks: textToBlocks(text) }
+  return { title, tags, blocks: textToBlocks(text), parent, append }
 }
 
 export default function App() {
@@ -316,11 +319,22 @@ export default function App() {
   // ---- sync (+ outside-AI inbox)
   const takeInbox = (items: InboxItem[]) => {
     if (!items.length) return
-    const ns: Note[] = items.map(i => { const d = parseDraft(i); return { id: uid('n'), title: d.title, parentId: null, blocks: d.blocks, tags: [...new Set([...d.tags, 'ai-draft'])], createdAt: Date.now(), updatedAt: Date.now(), cards: [], aiDraft: true } })
-    setVault(v => ({ ...v, notes: [...v.notes, ...ns] }))
-    setSettings(s => ({ ...s, inboxSeen: [...s.inboxSeen, ...items.map(i => i.id)].slice(-300) }))
-    notify(`${ns.length} note${ns.length > 1 ? 's' : ''} from an outside AI.`, { label: 'Open', run: () => open(ns[0].id) })
+    const now = Date.now(), made: Note[] = [], appended = new Map<string, Block[]>()
+    const find = (t: string) => { const k = t.trim().toLowerCase(); return made.find(n => n.title.toLowerCase() === k) || vaultRef.current.notes.find(n => n.title.toLowerCase() === k) }
+    for (const i of items) {
+      const d = parseDraft(i), target = find(d.title)
+      if (d.append && target) { appended.set(target.id, [...(appended.get(target.id) || []), ...d.blocks.filter((b, k) => !(k === 0 && b.type === 'h1' && b.text.trim().toLowerCase() === d.title.toLowerCase()))]); continue }
+      made.push({ id: uid('n'), title: d.title, parentId: d.parent ? (find(d.parent)?.id ?? null) : null, blocks: d.blocks, tags: [...new Set([...d.tags, 'ai-draft'])], createdAt: now, updatedAt: now, cards: [], aiDraft: true, ...(d.parent ? { _p: d.parent } : {}) } as Note)
+    }
+    // a page can name a parent that arrives later in the same batch
+    made.forEach(n => { const p = (n as Note & { _p?: string })._p; if (p && !n.parentId) n.parentId = find(p)?.id ?? null; delete (n as Note & { _p?: string })._p })
+    setVault(v => ({ ...v, notes: [...v.notes.map(n => appended.has(n.id) ? { ...n, blocks: [...n.blocks, ...appended.get(n.id)!], updatedAt: now } : n), ...made] }))
+    setSettings(s => ({ ...s, inboxSeen: [...s.inboxSeen, ...items.map(i => i.id)].slice(-1000) }))
+    notify(`${made.length ? `${made.length} new note${made.length > 1 ? 's' : ''}` : ''}${made.length && appended.size ? ' and ' : ''}${appended.size ? `${appended.size} addition${appended.size > 1 ? 's' : ''}` : ''} from an outside AI.`, made.length ? { label: 'Open', run: () => open(made[0].id) } : undefined)
   }
+  // local AI-inbox folder (written by the ONYX MCP server or anything else that saves .md files)
+  const checkFolder = useCallback(async (ask = false) => { try { takeInbox(await readInbox(settingsRef.current.inboxSeen, ask)) } catch { /* folder gone */ } }, [])
+  useEffect(() => { const t = setInterval(() => checkFolder(false), 15000); const f = setTimeout(() => checkFolder(false), 1500); return () => { clearInterval(t); clearTimeout(f) } }, [])
   const runSync = useCallback(async (interactive = false) => {
     const s = settingsRef.current; if (s.syncMode !== 'drive' || syncing.current) return
     const cid = ENV_CLIENT_ID || s.googleClientId; if (!cid) return setStatus('Setup needed')
@@ -366,6 +380,7 @@ export default function App() {
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'App', label: 'Check the AI inbox folder now', run: () => checkFolder(true) },
     { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
     { group: 'Create', label: 'Write out all thin pages in this map (AI)', run: writeMapPages },
     { group: 'Study', label: 'Quiz me (quiz mode)', run: () => setModal('quiz') },

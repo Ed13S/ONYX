@@ -3,3 +3,6 @@ dist
 *.tsbuildinfo
 .env
 .env.local
+desktop/dist
+desktop/release
+desktop/node_modules
