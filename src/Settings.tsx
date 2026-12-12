@@ -134,7 +134,7 @@ function McpPanel() {
 }`
   return <div className="guide open">
     <b>Connect AI tools directly (free, no copy and paste)</b>
-    <p className="muted small">ONYX includes an MCP server. Claude Desktop, Claude Code, Cursor, ChatGPT desktop and other MCP apps can then call tools like <code>onyx_create_note</code> and <code>onyx_create_topic</code> and the notes appear here as drafts within seconds.</p>
+    <p className="muted small">ONYX includes an MCP server. Claude Desktop, Claude Code, Cursor, Windsurf, VS Code and other apps that support MCP can then call tools like <code>onyx_create_note</code> and <code>onyx_create_topic</code> and the notes appear here as drafts within seconds.</p>
     <ol>
       <li>Pick a folder for the AI inbox (for example <code>ONYX/ai-drafts</code> in your Documents, or inside Google Drive for desktop so iPad and Safari get them too).
         {inboxSupported()
@@ -150,7 +150,8 @@ function McpPanel() {
         <pre className="code">{cfg}</pre>
         <button className="btn" onClick={() => { navigator.clipboard.writeText(cfg); setMsg('Copied.') }}>Copy</button> <span className="muted small">{msg}</span>
       </li>
-      <li>Ask your AI: “Use ONYX to make a full set of notes on transistors as switches.”</li>
+      <li>Claude Code instead? Run <code>claude mcp add onyx -e ONYX_INBOX=/your/folder -- node /path/to/onyx-mcp.mjs</code></li>
+      <li>Restart the AI app, then ask: “Use ONYX to make a full set of notes on transistors as switches.”</li>
     </ol>
   </div>
 }

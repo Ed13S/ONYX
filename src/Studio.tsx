@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookOpen, Check, ChevronDown, Download, FileText, GraduationCap, Headphones, Layers, Loader2, Network, Paperclip, Play, RotateCcw, Send, Settings as Cog, Sparkles, Square, Trash2, X } from 'lucide-react'
 import type { Block, Card, Note, Settings } from './types'
-import { aiReady, localTutor, NOTE_WRITER, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
+import { aiReady, APP_HELP, localTutor, NOTE_WRITER, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
 import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
 import { Md } from './Md'
@@ -75,7 +75,8 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
       setBusy(false); force(x => x + 1); return
     }
     try {
-      const sys = TUTOR + (usable.length ? '\n\n' + NOTE_WRITER : '') + `\n\nThe student's open note, "${note.title}":\n"""\n${noteText(note).slice(0, usable.length ? 6000 : 12000)}\n"""`
+      const aboutApp = /\b(onyx|how (do|can|should) i|how to|where (is|are|do|can)|what does .* (button|do)|can'?t (find|see)|not working|doesn'?t work|help me (use|with the app)|settings?|sync|mcp|install)\b/i.test(text) && !/\b(explain|teach|derive|solve|calculate)\b/i.test(text)
+      const sys = TUTOR + (aboutApp ? '\n\n' + APP_HELP : '') + (usable.length ? '\n\n' + NOTE_WRITER : '') + `\n\nThe student's open note, "${note.title}":\n"""\n${noteText(note).slice(0, usable.length ? 6000 : 12000)}\n"""`
       const api: Msg[] = hist.slice(-10).map((m, i, arr) => ({ role: m.role, content: m.content, ...(m.images?.length && i >= arr.length - 2 ? { images: m.images } : {}) }))
       const r = await ask(sys, api)
       let extra = ''

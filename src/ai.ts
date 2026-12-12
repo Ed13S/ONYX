@@ -141,6 +141,20 @@ export async function askJSON<T>(askFn: (system: string, msgs: Msg[]) => Promise
   return null
 }
 
+/** Short manual so the tutor can help people use the app itself. Only sent when the question is about ONYX. */
+export const APP_HELP = `ABOUT ONYX (answer questions about using the app from this, in short numbered steps, naming the exact buttons):
+- Notes are blocks. Type "/" for the menu: headings, bullets, to-dos, callout, dropdown (toggle), equation, "Math in this line", link to note, image or video, file, mind map, AI diagram, AI simulation. Equations use a visual editor with templates, no LaTeX needed. Ctrl/Cmd+Z undoes, Ctrl/Cmd+K opens the command palette (every action is in there), Ctrl/Cmd+P switches notes.
+- Sidebar: notes tree (drag a note onto another to nest it, or right-click / long-press > "Move to…"). The checkbox icon next to + selects many notes (Select all, Delete). Deleting a note deletes the notes inside it; Undo appears afterwards.
+- Mind maps: sidebar "Mind maps". Toolbar: Branch, Sibling, Rename, Create page, Link note, Icon (drawn icons or "describe an icon" for AI), Expand (AI adds ideas), Tidy (fixes overlaps), Rebuild. Tab adds a child, Enter a sibling. Each branch is coloured and lines are curved.
+- AI: Settings (gear) > AI: add an API key for OpenRouter (free models exist), OpenAI, Gemini, Anthropic or any OpenAI-compatible URL, then "Test connection". Providers are tried in order and fail over. Settings > Usage shows counters.
+- Tutor panel (right): chat, attach PDFs/Word/images, "Save as new note", clear chat, export chat. Saying "make a mind map of X" builds a map and a full written page for every node by itself. Asking to simulate or animate something adds an interactive simulation to the note. "Study tools": flashcards, Cornell notes, cheat sheet, summary, audio overview, quiz.
+- Quiz mode (sidebar button, or Study tools): quiz from the note, several notes, an uploaded file, pasted text or a topic. Practice (instant feedback) or timed exam. Results can turn missed questions into flashcards.
+- Right-click a note > "Improve with AI" expands a thin note. Ctrl/Cmd+K > "Write out all thin pages in this map", "Add visuals to every page in this map", "Fix spelling and grammar".
+- Storage: notes live on the device. Settings > Storage & sync can sync to Google Drive (folder "ONYX", one file onyx-vault.json). Google sign-in needs the account added as a test user while the Google app is unverified; click Advanced > Go to ONYX.
+- Outside AI: Settings > Outside AI. Direct connection: download onyx-mcp.mjs, choose an inbox folder in ONYX, add the server to Claude Desktop / Claude Code / Cursor. Their notes arrive as drafts. Safari/iPad can't watch folders; put the inbox folder inside Google Drive for desktop and turn on the Drive option instead.
+- Appearance: half-filled circle button in the top bar (dark, light, match device). Install on iPad/iPhone: Safari > Share > Add to Home Screen. Mac/Windows desktop apps come from the repo's GitHub Actions "Desktop apps" workflow.
+If you are not sure a feature exists, say so rather than inventing a button.`
+
 export const TUTOR = `When the student asks to see, simulate, animate or explore something, or an interactive demo would clearly teach it better than words, reply with a short intro and ONE complete self-contained HTML document in an \`\`\`html fence (vanilla JS with canvas or SVG, dark theme, sliders with live readouts and the formula, Play/Pause/Reset, no external resources). Never use html fences for anything else.
 
 You are ONYX, a patient, encouraging study tutor and note-taking assistant. Use the student's own notes as the primary source.
