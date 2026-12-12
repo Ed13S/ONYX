@@ -45,27 +45,36 @@ export async function genMindmap(ask: Ask, topic: string, context: string, noteI
   return mapFromBranches(topic, j.branches, noteId)
 }
 
-/** One request → a mind map plus a written, linked page for every node. */
-export async function genTopic(ask: Ask, request: string, context: string): Promise<{ notes: Note[]; map: MindMap }> {
-  const j = await askJSON<{ title?: string; overview?: string; icon?: string; branches?: { label: string; icon?: string; page?: string; children?: { label: string; icon?: string; page?: string }[] }[] }>(ask, 'You are a teacher building a complete study topic. Reply with ONLY JSON: {"title":"…","overview":"markdown, 2-4 sentences","icon":"name","branches":[{"label":"1-4 words","icon":"name","page":"markdown study page, 80-160 words, with ## subheadings, bullet points and key formulas as $latex$","children":[{"label":"1-4 words","icon":"name","page":"markdown, 40-80 words"}]}]}. 4 to 5 branches, 2 to 3 children each. Accurate, exam-ready, Australian VCE style where relevant. ' + iconHint(),
+export interface PageJob { noteId: string; label: string; path: string; summary: string; links: import('./types').Block[] }
+
+/** Step 1: a quick outline → notes (with a summary each) + mind map. Full pages are written afterwards by writePage. */
+export async function genTopic(ask: Ask, request: string, context: string): Promise<{ notes: Note[]; map: MindMap; jobs: PageJob[] }> {
+  type K = { label: string; icon?: string; summary?: string }
+  const j = await askJSON<{ title?: string; overview?: string; icon?: string; branches?: (K & { children?: K[] })[] }>(ask, 'You are a teacher planning a complete study topic. Reply with ONLY JSON: {"title":"…","overview":"2-3 sentence overview","icon":"name","branches":[{"label":"1-4 words","icon":"name","summary":"one sentence on what this page covers","children":[{"label":"1-4 words","icon":"name","summary":"one sentence"}]}]}. 4 to 6 branches, 2 to 4 children each, a sensible teaching order, exam-ready, Australian VCE style where relevant. ' + iconHint(),
     [{ role: 'user', content: `${request}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }], x => !!x?.branches?.length)
   if (!j?.branches?.length) throw new Error('Could not read the AI’s answer. Try again.')
-  const now = Date.now(), title = (j.title || request).slice(0, 80)
-  const mk = (t: string, md: string, parentId: string | null, links: Note[]): Note => ({
-    id: uid('n'), title: t, parentId, tags: ['ai-built'], createdAt: now, updatedAt: now, cards: [],
-    blocks: [...textToBlocks((md || '').replace(/^#\s.*\n/, '')), ...(links.length ? [block('h3', 'Sub-topics'), ...links.map(l => block('link', l.title, { ref: l.id }))] : [])],
-  })
-  const root = mk(title, j.overview || '', null, []), notes: Note[] = [root], branches: Branch[] = []
-  const rootLinks: Note[] = []
+  const now = Date.now(), title = (j.title || request).slice(0, 80), jobs: PageJob[] = []
+  const mk = (t: string, summary: string, parentId: string | null): Note => ({ id: uid('n'), title: t, parentId, tags: ['ai-built'], createdAt: now, updatedAt: now, cards: [], blocks: textToBlocks(summary || '') })
+  const root = mk(title, j.overview || '', null), notes: Note[] = [root], branches: Branch[] = [], rootLinks: Note[] = []
   for (const b of j.branches.slice(0, 7)) {
-    const bn = mk(b.label, b.page || '', root.id, []), kids = (b.children || []).slice(0, 5).map(c => mk(c.label, c.page || '', bn.id, []))
-    bn.blocks.push(...(kids.length ? [block('h3', 'Sub-topics'), ...kids.map(k => block('link', k.title, { ref: k.id }))] : []))
-    notes.push(bn, ...kids); rootLinks.push(bn)
-    branches.push({ label: b.label, icon: b.icon, noteId: bn.id, children: (b.children || []).slice(0, 5).map((c, i) => ({ label: c.label, icon: c.icon, noteId: kids[i].id })) })
+    const bn = mk(b.label, b.summary || '', root.id), ks = (b.children || []).slice(0, 5), kn = ks.map(c => mk(c.label, c.summary || '', bn.id))
+    const links = kn.length ? [block('h3', 'Sub-topics'), ...kn.map(k => block('link', k.title, { ref: k.id }))] : []
+    bn.blocks.push(...links); notes.push(bn, ...kn); rootLinks.push(bn)
+    jobs.push({ noteId: bn.id, label: b.label, path: `${title} > ${b.label}`, summary: b.summary || '', links })
+    ks.forEach((c, i) => jobs.push({ noteId: kn[i].id, label: c.label, path: `${title} > ${b.label} > ${c.label}`, summary: c.summary || '', links: [] }))
+    branches.push({ label: b.label, icon: b.icon, noteId: bn.id, children: ks.map((c, i) => ({ label: c.label, icon: c.icon, noteId: kn[i].id })) })
   }
-  root.blocks.push(block('h3', 'Pages'), ...rootLinks.map(l => block('link', l.title, { ref: l.id })))
+  const rl = [block('h3', 'Pages'), ...rootLinks.map(l => block('link', l.title, { ref: l.id }))]
+  root.blocks.push(...rl); jobs.unshift({ noteId: root.id, label: title, path: title, summary: j.overview || '', links: rl })
   const map = mapFromBranches(title, branches, root.id, libIcon(j.icon)); root.mapId = map.id
-  return { notes, map }
+  return { notes, map, jobs }
+}
+
+/** Step 2: one rich study page. Also used to improve an existing thin note (pass it as `existing`). */
+export async function writePage(ask: Ask, o: { path: string; label: string; summary?: string; context?: string; existing?: string }): Promise<string> {
+  const r = await ask(`You are an expert teacher writing ONE page of study notes. Reply with Markdown only, no preamble, no title line. Use exactly these sections where they apply: "## Overview" (2-3 sentences), "## Key ideas" (bullets, **bold** the key terms, each with a short explanation), "## Key formulas" (each as $latex$ with every symbol defined and units), "## Worked example" (realistic numbers, numbered steps, final answer with units), "## Common mistakes" (2-4 bullets), "## Quick check" (3 questions, each followed by "Answer: …"). Aim for 300-450 words. Be accurate and specific, never vague or padded; skip a section only if it truly doesn't apply. Write maths as $latex$.${o.existing ? ' The student already wrote the notes below: keep every fact they wrote, fix errors, and expand them into the full structure.' : ''}`,
+    [{ role: 'user', content: `Topic path: ${o.path}\nPage: ${o.label}${o.summary ? `\nCovers: ${o.summary}` : ''}${o.existing ? `\n\nStudent's current notes:\n${o.existing.slice(0, 5000)}` : ''}${o.context ? `\n\nSource material:\n${o.context.slice(0, 3000)}` : ''}` }])
+  return r.text.replace(/^```(?:markdown|md)?\n?|```$/g, '').trim()
 }
 
 /** Ask the AI to draw one small icon for a node. */

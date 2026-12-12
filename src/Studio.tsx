@@ -69,7 +69,7 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
     if (auto && /\b(mind ?map|concept map|topic map)\b/i.test(text) && /\b(make|create|build|generate|write|draw|produce|do|give)\b/i.test(text)) {
       try {
         const r = await onBuild(text.trim(), usable.length ? attachmentPrompt(usable) : noteText(note).slice(0, 4000))
-        store.current[note.id] = [...hist, { role: 'assistant', content: `Done. I built **${r.title}** as a mind map with ${r.pages} linked pages (an overview, one page per branch and sub-topic). Click any node’s ↗ badge to open its page.` }]
+        store.current[note.id] = [...hist, { role: 'assistant', content: `Done. I built **${r.title}** as a mind map with ${r.pages} linked pages . I’m writing the full pages in the background (overview, key ideas, formulas, a worked example, common mistakes and a quick check for each). Click a node’s ↗ badge to open its page.` }]
       } catch (e) { store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t build that: ' + (e as Error).message.replace('NO_PROVIDER', 'no AI set up.') }] }
       setBusy(false); force(x => x + 1); return
     }

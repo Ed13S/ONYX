@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Contrast,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Contrast, Sparkles,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
@@ -15,7 +15,7 @@ import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './Diagram'
-import { genMindmap, genTopic, genIcon } from './diagram'
+import { genMindmap, genTopic, genIcon, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
 import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
 
@@ -193,13 +193,57 @@ export default function App() {
     return (parseJSON<string[]>(r.text) || []).map(String).filter(Boolean)
   }
 
+  // write full study pages for a list of notes, two at a time, filling them in as they arrive
+  const fillPages = async (jobs: PageJob[], context = '') => {
+    let done = 0, failed = 0, i = 0
+    const worker = async () => {
+      while (i < jobs.length) {
+        const j = jobs[i++]
+        try {
+          const existing = vaultRef.current.notes.find(n => n.id === j.noteId)
+          const prior = existing && j.links.length === 0 && noteText(existing).split(/\s+/).length > 40 ? noteText(existing) : ''
+          const md = await writePage(askAI, { path: j.path, label: j.label, summary: j.summary, context, existing: prior || undefined })
+          const blocks = [...textToBlocks(md), ...j.links]
+          patchNote(j.noteId, () => ({ blocks }))
+        } catch { failed++ }
+        done++
+      }
+    }
+    await Promise.all([worker(), worker()])
+    notify(failed ? `Wrote ${jobs.length - failed} of ${jobs.length} pages. ${failed} failed; use “Improve this note” on those.` : `All ${jobs.length} pages are written.`)
+  }
+
   // one request -> map + linked pages, no clicking needed
   const buildTopic = async (request: string, ctx = '') => {
-    const { notes, map: m } = await genTopic(askAI, request, ctx)
+    const { notes, map: m, jobs } = await genTopic(askAI, request, ctx)
     setVault(v => ({ ...v, notes: [...v.notes, ...notes], maps: [...v.maps, m] }))
     openMapId(m.id)
-    notify(`Built “${m.title}”: a mind map with ${notes.length} linked pages.`, { label: 'Open overview', run: () => open(notes[0].id) })
+    notify(`Built “${m.title}” with ${notes.length} linked pages. Writing the full pages now…`, { label: 'Open overview', run: () => open(notes[0].id) })
+    fillPages(jobs, ctx)
     return { title: m.title, pages: notes.length, rootId: notes[0].id }
+  }
+
+  // rewrite one thin note into full structured study notes
+  const improveNote = async (id = activeIdRef.current) => {
+    const n = vaultRef.current.notes.find(x => x.id === id); if (!n) return
+    if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings to improve notes.')
+    notify(`Improving “${n.title || 'Untitled'}”…`)
+    try {
+      const md = await writePage(askAI, { path: n.title, label: n.title, existing: noteText(n) })
+      const keep = n.blocks.filter(b => ['link', 'file', 'map'].includes(b.type))
+      patchNote(id, () => ({ blocks: [...textToBlocks(md), ...keep] }))
+      notify('Note improved.', { label: 'Undo', run: () => undoFn.current(false) })
+    } catch (e) { notify('Couldn’t improve it: ' + (e as Error).message.replace('NO_PROVIDER', 'no AI set up.')) }
+  }
+  // write out every thin page that the open mind map links to
+  const writeMapPages = async () => {
+    if (!map) return notify('Open a mind map first.')
+    if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings first.')
+    const jobs: PageJob[] = map.nodes.filter(n => n.noteId).map(n => vaultRef.current.notes.find(x => x.id === n.noteId)!).filter(Boolean)
+      .filter(n => noteText(n).split(/\s+/).filter(Boolean).length < 120)
+      .map(n => ({ noteId: n.id, label: n.title, path: `${map.title} > ${n.title}`, summary: '', links: n.blocks.filter(b => b.type === 'link' || (b.type === 'h3' && b.text === 'Sub-topics')) }))
+    if (!jobs.length) return notify('Every page in this map already has real content.')
+    notify(`Writing ${jobs.length} thin pages…`); fillPages(jobs)
   }
 
   // ---- AI content landing in the vault
@@ -304,6 +348,8 @@ export default function App() {
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
+    { group: 'Create', label: 'Write out all thin pages in this map (AI)', run: writeMapPages },
     { group: 'Study', label: 'Quiz me (quiz mode)', run: () => setModal('quiz') },
     { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
     { group: 'Create', label: 'Fix spelling and grammar in this note (AI)', run: () => fixText() },
@@ -354,6 +400,7 @@ export default function App() {
     { label: 'Open', icon: <FileText size={15} />, onClick: () => open(id) },
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
+    { label: 'Improve with AI', icon: <Sparkles size={15} />, onClick: () => improveNote(id) },
     { label: 'Duplicate', icon: <Copy size={15} />, onClick: () => duplicate(id) },
     { label: 'Move to…', icon: <ArrowUpToLine size={15} />, onClick: () => setMoveId(id) },
     { label: 'Move to top level', icon: <ArrowUpToLine size={15} />, onClick: () => reparent(id, null) },
