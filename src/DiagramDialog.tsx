@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Download, Loader2, Network, Sparkles, Workflow, Image as Img, Play } from 'lucide-react'
+import { Download, Loader2, Network, Sparkles, Workflow, Image as Img, Play, Wrench } from 'lucide-react'
 import type { MindMap, Note } from './types'
 import { Modal } from './ui'
 import { noteText } from './store'
@@ -9,7 +9,7 @@ import { aiReady } from './ai'
 import type { Ask } from './Studio'
 import type { Settings } from './types'
 
-type Kind = 'mind' | 'flow' | 'svg' | 'topic' | 'sim'
+type Kind = 'mind' | 'flow' | 'svg' | 'topic' | 'sim' | 'tool'
 
 export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onSim, onTopic, openSettings, initial }: {
   note: Note; settings: Settings; ask: Ask; onClose: () => void; onMap: (m: MindMap) => void; onSvg: (svg: string, name: string) => void; onSim: (html: string) => void; initial?: Kind; onTopic: (topic: string, ctx: string) => Promise<void>; openSettings: () => void
@@ -24,7 +24,7 @@ export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onSi
     setBusy(true); setErr(''); setSvg(''); setHtml('')
     const ctx = useNote ? noteText(note) : ''
     try {
-      if (kind === 'sim') setHtml(await genSim(ask, topic, ctx))
+      if (kind === 'sim' || kind === 'tool') setHtml(await genSim(ask, topic, kind === 'tool' ? '' : ctx, kind === 'tool'))
       else if (kind === 'svg') setSvg(await genSvg(ask, topic, ctx))
       else if (kind === 'topic') { await onTopic(topic, ctx); onClose() }
       else if (kind === 'mind') { onMap(await genMindmap(ask, topic, ctx, useNote ? note.id : undefined)); onClose() }
@@ -35,6 +35,7 @@ export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onSi
   const opts: { k: Kind; icon: React.ReactNode; t: string; d: string }[] = [
     { k: 'svg', icon: <Img size={18} />, t: 'Illustration', d: 'A labelled drawing, like a circuit or cycle' },
     { k: 'sim', icon: <Play size={18} />, t: 'Simulation', d: 'An interactive animation with sliders you can play with' },
+    { k: 'tool', icon: <Wrench size={18} />, t: 'Mini-tool', d: 'A calculator, timer, tracker or planner that remembers your data' },
     { k: 'flow', icon: <Workflow size={18} />, t: 'Flowchart', d: 'Steps and decisions with arrows' },
     { k: 'topic', icon: <Network size={18} />, t: 'Full topic', d: 'Mind map plus a written page for every node, all linked' },
     { k: 'mind', icon: <Network size={18} />, t: 'Mind map', d: 'Topic with branches, saved as a separate map' },

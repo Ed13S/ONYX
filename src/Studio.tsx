@@ -19,6 +19,7 @@ interface Props {
   onSvg: (svg: string, name: string) => void
   onAIDiagram: () => void
   onQuiz: () => void
+  onAutomation: (request: string) => Promise<string>
   onSim: (html: string) => void
   onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
@@ -38,7 +39,7 @@ export function Studio(p: Props) {
   )
 }
 
-function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild, onSim }: Props) {
+function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild, onSim, onAutomation }: Props) {
   const store = useRef<Record<string, Chat[]>>({})
   const [, force] = useState(0)
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
@@ -66,6 +67,11 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
     if (!ready) { store.current[note.id] = [...hist, { role: 'assistant', content: localTutor(noteText(note), text) }]; force(x => x + 1); return }
     setBusy(true)
     const auto = settings.autoApply !== false
+    if (/\b(every (day|night|morning|evening|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|week)|daily|weekly|automat(e|ion)|on a schedule|remind me)\b/i.test(text) && !/mind ?map/i.test(text)) {
+      let reply: string
+      try { reply = await onAutomation(text.trim()) } catch (e) { reply = 'Couldn’t set that up: ' + (e as Error).message.replace('NO_PROVIDER', 'no AI set up.') }
+      store.current[note.id] = [...hist, { role: 'assistant', content: reply }]; setBusy(false); force(x => x + 1); return
+    }
     // autonomous: "make a mind map of X" builds the map and every linked page straight away
     if (auto && /\b(mind ?map|concept map|topic map)\b/i.test(text) && /\b(make|create|build|generate|write|draw|produce|do|give)\b/i.test(text)) {
       try {

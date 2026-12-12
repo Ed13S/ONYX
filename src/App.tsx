@@ -6,7 +6,7 @@ import {
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
 import { addUsage, ask as askProviders, aiReady, parseJSON, type Msg } from './ai'
-import { driveConnected, merge, signIn, syncVault, type Conflict, type InboxItem } from './drive'
+import { driveConnected, merge, sendEmail, signIn, syncVault, type Conflict, type InboxItem } from './drive'
 import { Editor, type Placement } from './Editor'
 import { MapCanvas } from './MindMap'
 import { QuizMode } from './Quiz'
@@ -18,6 +18,9 @@ import { DiagramDialog, NewMapDialog } from './DiagramDialog'
 import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
+import { draftAutomation, isDue, runAutomation } from './automations'
+import { ApproveAutomation } from './Automations'
+import type { Automation } from './types'
 import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
 
 const useMedia = (q: string) => {
@@ -309,6 +312,38 @@ export default function App() {
     await Promise.all([w(), w()]); notify('Visuals added to the map’s pages.')
   }
 
+  // ---- automations: run due recipes while ONYX is open, then tell the user
+  const [pendingAuto, setPendingAuto] = useState<Automation | null>(null)
+  const running = useRef(false)
+  const tellUser = async (a: Automation, lines: string[]) => {
+    const body = lines.join('\n')
+    notify(`${a.name}: ${lines[0] || 'done'}${lines.length > 1 ? ` (+${lines.length - 1} more)` : ''}`)
+    try { if (a.notifyApp !== false && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('ONYX: ' + a.name, { body, icon: 'icon-192.png' }) } catch { /* unsupported */ }
+    const np = settingsRef.current.notifyPrefs
+    if (a.notifyEmail && np?.email && np.address) { try { await sendEmail(np.address, 'ONYX: ' + a.name, body + '\n\nOpen ONYX: ' + location.origin + location.pathname) } catch (e) { notify('Couldn’t send the email: ' + (e as Error).message) } }
+  }
+  const runAuto = async (a: Automation) => {
+    if (running.current) return notify('Another automation is still running. Try again in a moment.')
+    if (!aiReady(settingsRef.current) && a.acts.some(x => x.do !== 'remind')) return notify('Automations need an AI key (Settings → AI).')
+    running.current = true
+    try {
+      const lines = await runAutomation(a, { ask: askAI, notes: vaultRef.current.notes, addNotes: ns => setVault(v => ({ ...v, notes: [...v.notes, ...ns] })) })
+      setSettings(s => ({ ...s, automations: (s.automations || []).map(x => x.id === a.id ? { ...x, lastRun: Date.now() } : x) }))
+      await tellUser(a, lines)
+    } finally { running.current = false }
+  }
+  const runAutoRef = useRef(runAuto); runAutoRef.current = runAuto
+  useEffect(() => {
+    const tick = () => { const due = (settingsRef.current.automations || []).find(a => isDue(a)); if (due && !running.current) runAutoRef.current(due) }
+    const t = setInterval(tick, 60000), f = setTimeout(tick, 5000); return () => { clearInterval(t); clearTimeout(f) }
+  }, [])
+  const proposeAuto = async (request: string): Promise<string> => {
+    const r = await draftAutomation(askAI, request)
+    if (!r.ok) return r.reason
+    setPendingAuto(r.a); return `I’ve drafted **${r.a.name}**. Check the box that just opened and press **Approve** to save it. Nothing runs until you do.`
+  }
+  const enableEmail = async () => { const cid = ENV_CLIENT_ID || settingsRef.current.googleClientId; if (!cid) throw new Error('Set up Google first (Settings → Storage & sync)'); await signIn(cid, true, settingsRef.current.externalAI, true) }
+
   // ---- AI spelling & grammar (whole note or one block), with undo
   const fixText = async (blockId?: string) => {
     if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings to use AI spelling fixes.')
@@ -555,7 +590,7 @@ export default function App() {
         {drawer && (
           <aside className="drawer">
             <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
-              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onSvg={insertSvg} onSim={h => insertSim(h)} onAIDiagram={() => { setDiagKind(undefined); setModal('diagram') }}
+              tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onAutomation={proposeAuto} onSvg={insertSvg} onSim={h => insertSim(h)} onAIDiagram={() => { setDiagKind(undefined); setModal('diagram') }}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
               onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
               onDraft={draft} />
@@ -564,7 +599,7 @@ export default function App() {
       </div>
 
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.kind, ctx.id)} close={() => setCtx(null)} />}
-      {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)}
+      {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)} onRunAuto={runAuto} onEmailPermission={enableEmail}
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
@@ -579,6 +614,7 @@ export default function App() {
             {rows.map(({ n, d }) => <button key={n.id} disabled={bad.has(n.id)} style={{ paddingLeft: 12 + d * 18 }} onClick={() => { reparent(moveId, n.id); setCollapsed(c => ({ ...c, [n.id]: false })); setMoveId(null); notify(`Moved into “${n.title || 'Untitled'}”.`) }}><FileText size={14} /> {n.title || 'Untitled'}</button>)}
           </div></Modal>
       })()}
+      {pendingAuto && <ApproveAutomation a={pendingAuto} onClose={() => setPendingAuto(null)} onApprove={a => { setSettings(s => ({ ...s, automations: [...(s.automations || []), { ...a, created: Date.now() }] })); setPendingAuto(null); notify(`Saved “${a.name}”.`) }} />}
       {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
       {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onSim={h => insertSim(h)} initial={diagKind} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}

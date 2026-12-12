@@ -111,12 +111,17 @@ export function extractHtml(text: string): string | null {
 }
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>`
 /** The document the iframe loads: no network, no storage, no navigation, just the simulation. */
-export const simDoc = (html: string) => /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + CSP) : html.replace(/<html[^>]*>/i, m => m + '<head>' + CSP + '</head>')
+export const simDoc = (html: string, data: Record<string, unknown> = {}) => {
+  // window.onyx.get / set let a mini-tool remember its state in its block (saved with the note)
+  const bridge = `<script>(function(){var D=${JSON.stringify(data).replace(/</g, '\\u003c')};window.onyx={get:function(k,d){return k in D?D[k]:d},set:function(k,v){D[k]=v;parent.postMessage({onyx:1,k:k,v:v},'*')}}})()</script>`
+  const head = CSP + bridge
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : html.replace(/<html[^>]*>/i, m => m + '<head>' + head + '</head>')
+}
 
 const SIM_RULES = 'Reply with ONLY one complete HTML document. Rules: vanilla JavaScript with <canvas> or inline SVG; NO external resources of any kind (no CDN, fonts, images, fetch); width 100% and responsive down to 360px; touch friendly (pointer events, large sliders); dark theme (background #161617, text #ececef, accent #7c8cff, font system-ui); a <title>; labelled controls (sliders for the key variables, Play/Pause and Reset buttons); live numeric readouts with units; show the governing formula; animate with requestAnimationFrame and stop when paused; scientifically accurate; compact (under 200 lines).'
-export async function genSim(ask: Ask, what: string, context: string): Promise<string> {
-  const r = await ask('You build small interactive educational simulations and animations that make a concept click for students. ' + SIM_RULES,
-    [{ role: 'user', content: `Build an interactive simulation or animation of: ${what}${context ? `\n\nThe student's notes (match their level and terms):\n${context.slice(0, 4000)}` : ''}` }])
+export async function genSim(ask: Ask, what: string, context: string, tool = false): Promise<string> {
+  const r = await ask(tool ? 'You build small, genuinely useful study TOOLS as one web page (a calculator, timer, tracker, planner, converter, checklist, flashcard drill…). Keep what the user types/ticks between visits with window.onyx.get(key, defaultValue) (synchronous) and window.onyx.set(key, jsonValue). ' + SIM_RULES : 'You build small interactive educational simulations and animations that make a concept click for students. ' + SIM_RULES,
+    [{ role: 'user', content: `${tool ? 'Build this tool' : 'Build an interactive simulation or animation of'}: ${what}${context ? `\n\nThe student's notes (match their level and terms):\n${context.slice(0, 4000)}` : ''}` }])
   const html = extractHtml(r.text)
   if (!html) throw new Error('The AI did not return a working simulation. Try a simpler description.')
   if (!/<\/html>/i.test(html)) throw new Error('The simulation was cut off (the AI hit its length limit). Try a simpler description or a stronger model.')

@@ -262,7 +262,7 @@ export function Editor(p: Props) {
               <NotePicker notes={notes} exclude={note.id} placeholder="Search or type a new note name…"
                 onPick={n => patch(b.id, { ref: n.id, text: n.title })} onCreate={t => setPlacing({ id: b.id, title: t })} /></div>)}
           {b.type === 'file' && b.file && <FilePreview b={b} onRemove={() => { delFile(b.file!.id); remove(b.id) }} />}
-          {b.type === 'sim' && <Sim html={b.text} onRemove={() => remove(b.id)} onTweak={async ins => patch(b.id, { text: await p.onTweakSim(b.text, ins) })} />}
+          {b.type === 'sim' && <Sim html={b.text} data={b.data} onData={d => patch(b.id, { data: d })} onRemove={() => remove(b.id)} onTweak={async ins => patch(b.id, { text: await p.onTweakSim(b.text, ins) })} />}
           {b.type === 'map' && <MapBlock b={b} maps={p.maps} onPick={m => patch(b.id, { ref: m.id })} onNew={k => patch(b.id, { ref: p.onNewMap(k).id })} onOpen={p.onOpenMap} />}
         </Shell>
       ))}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ExternalLink, Loader2, Trash2 } from 'lucide-react'
-import type { Provider, ProviderKind, Settings, Usage } from './types'
+import { AutomationsPanel } from './Automations'
+import type { Automation, Provider, ProviderKind, Settings, Usage } from './types'
 import { newProvider, PROVIDER_PRESETS } from './store'
 import { testProvider } from './ai'
 import { Modal } from './ui'
@@ -37,10 +38,10 @@ export function ProviderCard({ p, onChange, onRemove }: { p: Provider; onChange:
   )
 }
 
-export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod }: {
-  s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void
+export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, onResetPeriod, onRunAuto, onEmailPermission }: {
+  s: Settings; onChange: (s: Settings) => void; onClose: () => void; onSetup: () => void; onSync: () => void; status: string; onResetPeriod: () => void; onRunAuto: (a: Automation) => void; onEmailPermission: () => Promise<void>
 }) {
-  const [tab, setTab] = useState<'sync' | 'ai' | 'ext' | 'usage' | 'keys'>('ai')
+  const [tab, setTab] = useState<'sync' | 'ai' | 'ext' | 'auto' | 'usage' | 'keys'>('ai')
   const [add, setAdd] = useState<ProviderKind>('openai')
   const clientId = ENV_CLIENT_ID || s.googleClientId
   const order = [...(s.chain.length ? s.chain : s.providers.map(p => p.id))]
@@ -54,7 +55,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
   return (
     <Modal title="Settings" onClose={onClose} wide>
       <div className="tabs-h">
-        {([['ai', 'AI'], ['ext', 'Outside AI'], ['sync', 'Storage & sync'], ['usage', 'Usage'], ['keys', 'Shortcuts']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
+        {([['ai', 'AI'], ['ext', 'Outside AI'], ['auto', 'Automations'], ['sync', 'Storage & sync'], ['usage', 'Usage'], ['keys', 'Shortcuts']] as const).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}
       </div>
       <div className="modal-scroll">
         {tab === 'ai' && <>
@@ -92,6 +93,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
                 <option value="latest">Keep the latest edit (older version saved to history)</option><option value="diff">Show me both and let me choose</option></select></label>
           </>}
         </>}
+        {tab === 'auto' && <AutomationsPanel s={s} onChange={onChange} onRun={onRunAuto} onEmailPermission={onEmailPermission} />}
         {tab === 'ext' && <>
           <McpPanel />
           <p className="muted">Let ChatGPT, Claude, Gemini or any AI that can use Google Drive add notes to ONYX. They save a file into a Drive folder, and ONYX imports it as a draft the next time it syncs.</p>

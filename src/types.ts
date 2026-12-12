@@ -3,6 +3,7 @@ export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'todo' | 'callout'
 export interface FileMeta { id: string; name: string; mime: string; size: number }
 
 export interface Block {
+  data?: Record<string, unknown>   // saved state of a mini-tool (sim block)
   id: string
   type: BlockType
   text: string            // paragraph text, toggle title, link label
