@@ -1,5 +1,6 @@
 import type { Block, BlockType, MindMap, Note, Provider, ProviderKind, Settings, Vault } from './types'
 
+import { layoutMap } from './layout'
 export const uid = (p = 'id') => p + '-' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-3)
 export const block = (type: BlockType, text = '', extra: Partial<Block> = {}): Block => ({ id: uid('b'), type, text, ...extra })
 
@@ -148,5 +149,5 @@ export function seedMap(note: Note, notes: Note[]): MindMap {
     nodes.push({ id, label: it.label, x: Math.cos(a) * 230, y: Math.sin(a) * 170, ...(it.noteId ? { noteId: it.noteId } : {}) } as never)
     edges.push({ id: uid('e'), from: 'root', to: id, bx: 0, by: 0 })
   })
-  return { id: uid('m'), title: note.title || 'Untitled map', nodes, edges, updatedAt: Date.now(), noteId: note.id }
+  return layoutMap({ id: uid('m'), title: note.title || 'Untitled map', nodes, edges, updatedAt: Date.now(), noteId: note.id })
 }

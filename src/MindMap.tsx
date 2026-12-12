@@ -3,6 +3,7 @@ import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkl
 import type { MapEdge, MapNode, MindMap, Note } from './types'
 import { uid } from './store'
 import { ContextMenu, NotePicker } from './ui'
+import { layoutMap } from './layout'
 import { ICON_NAMES, Ico, iconMarkup, isGlyph } from './icons'
 
 const COLORS = ['#7c8cff', '#4fd1a5', '#f5a65b', '#f06c9b', '#b794f4', '#9aa0a6']
@@ -162,18 +163,8 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
     } finally { setBusy(false) }
   }
   const layout = () => {
-    const kids = new Map<string, string[]>(); map.edges.forEach(e => kids.set(e.from, [...(kids.get(e.from) || []), e.to]))
-    const leaves = (id: string, seen = new Set<string>()): number => { if (seen.has(id)) return 1; seen.add(id); const k = kids.get(id) || []; return k.length ? k.reduce((s, c) => s + leaves(c, seen), 0) : 1 }
-    const pos = new Map<string, { x: number; y: number }>()
-    const place = (id: string, a0: number, a1: number, depth: number) => {
-      const a = (a0 + a1) / 2, r = depth * 210; pos.set(id, { x: Math.round(Math.cos(a) * r), y: Math.round(Math.sin(a) * r * 0.8) })
-      const k = (kids.get(id) || []).filter(c => !pos.has(c)); const tot = k.reduce((s, c) => s + leaves(c), 0) || 1; let s = a0
-      k.forEach(c => { const span = ((a1 - a0) * leaves(c)) / tot; place(c, s, s + span, depth + 1); s += span })
-    }
-    place(rootId, -Math.PI / 2, Math.PI * 1.5, 0)
-    const next = map.nodes.map(n => pos.has(n.id) ? { ...n, ...pos.get(n.id)! } : n)
-    onChange({ ...map, nodes: next, edges: map.edges.map(e => ({ ...e, bx: 0, by: 0 })), updatedAt: Date.now() })
-    setTimeout(() => fit({ ...map, nodes: next }), 30)
+    const next = layoutMap(map, rootId)
+    onChange(next); setTimeout(() => fit(next), 30)
   }
 
   const key = (e: React.KeyboardEvent) => {

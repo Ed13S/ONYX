@@ -2,6 +2,7 @@ import DOMPurify from 'dompurify'
 import type { MindMap, Note } from './types'
 import { uid, block, textToBlocks } from './store'
 import { ICON_NAMES, libIcon, customIcon } from './icons'
+import { layoutMap } from './layout'
 import { askJSON, type AIResult, type Msg } from './ai'
 
 type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
@@ -32,7 +33,7 @@ export function mapFromBranches(title: string, branches: Branch[], noteId?: stri
       edges.push({ id: uid('e'), from: id, to: cid, bx: 0, by: 0 })
     })
   })
-  return { id: uid('m'), title, nodes, edges, updatedAt: Date.now(), ...(noteId ? { noteId } : {}) }
+  return layoutMap({ id: uid('m'), title, nodes, edges, updatedAt: Date.now(), ...(noteId ? { noteId } : {}) })
 }
 
 const iconHint = () => `Give each branch an "icon" chosen from: ${ICON_NAMES.join(', ')} (pick the closest; e.g. diode for diodes, resistor for resistance).`
