@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Moon, Sun, SunMoon,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Contrast,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
@@ -381,7 +381,7 @@ export default function App() {
             <button className="icon" onClick={() => setModal('share')} title="Share or export"><Share2 size={17} /></button>
             <button className="icon" onClick={() => setModal('help')} title="Help"><CircleHelp size={17} /></button>
             <button className="icon" onClick={() => setModal('settings')} title="Settings"><Cog size={17} /></button></>}
-        <button className="icon" title="Theme" onClick={() => setSettings({ ...settings, theme: (settings.theme || 'dark') === 'dark' ? 'light' : (settings.theme || 'dark') === 'light' ? 'auto' : 'dark' })}>{(settings.theme || 'dark') === 'dark' ? <Moon size={17} /> : (settings.theme || 'dark') === 'light' ? <Sun size={17} /> : <SunMoon size={17} />}</button>
+        <button className="icon" title="Theme" onClick={() => setSettings({ ...settings, theme: (settings.theme || 'dark') === 'dark' ? 'light' : (settings.theme || 'dark') === 'light' ? 'auto' : 'dark' })}><Contrast size={17} /></button>
         <button className="icon" onClick={() => { setDrawer(d => !d); if (compact) setSidebar(false) }} title="Tutor and study tools"><PanelRight size={18} /></button>
       </header>
       <div className="body">
