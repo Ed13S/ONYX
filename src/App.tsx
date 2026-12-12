@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
-  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap,
+  Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, Moon, Sun, SunMoon,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
@@ -17,7 +17,7 @@ import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './Diagram'
 import { genMindmap, genTopic, genIcon } from './diagram'
 import { putFile } from './attachments'
-import { ContextMenu, timeAgo, useLongPress, type MenuItem } from './ui'
+import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
 
 const useMedia = (q: string) => {
   const [m, setM] = useState(() => matchMedia(q).matches)
@@ -42,6 +42,7 @@ export default function App() {
   const [vault, setVault] = useState<Vault>(loadVault)
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [activeId, setActive] = useState(() => vault.notes[0].id)
+  const [moveId, setMoveId] = useState<string | null>(null), [overId, setOverId] = useState<string | null>(null)
   const [activeMapId, setActiveMapId] = useState<string | null>(null)
   const [view, setView] = useState<'note' | 'map'>('note')
   const narrow = useMedia('(max-width: 720px)'), compact = useMedia('(max-width: 900px)')
@@ -61,12 +62,20 @@ export default function App() {
   const importRef = useRef<HTMLInputElement>(null)
 
   const vaultRef = useRef(vault); vaultRef.current = vault
+  const undoFn = useRef<(r: boolean) => void>(() => {})
+  const activeIdRef = useRef('')
   const settingsRef = useRef(settings); settingsRef.current = settings
+  useEffect(() => {
+    const t = settings.theme || 'dark'; document.documentElement.dataset.theme = t
+    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches)
+    document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#161617' : '#fbfbfa')
+  }, [settings.theme])
   const lastSync = useRef(0)
   const syncing = useRef(false)
   const snap = useRef<Record<string, number>>({})
 
   const note = vault.notes.find(n => n.id === activeId) || vault.notes[0]
+  activeIdRef.current = note.id
   const map = vault.maps.find(m => m.id === activeMapId) || null
   const inMap = view === 'map' && !!map
 
@@ -77,7 +86,20 @@ export default function App() {
   const notify = useCallback((text: string, action?: { label: string; run: () => void }) => setToast({ text, action }), [])
 
   // ---- helpers
+  // block-level undo/redo per note (bursts of typing within 700ms collapse into one step)
+  const hist = useRef<Record<string, { u: Block[][]; r: Block[][]; t: number }>>({})
+  const skipHist = useRef(false)
+  const [, tick] = useState(0)
   const patchNote = useCallback((id: string, f: (n: Note) => Partial<Note>, touch = true) => {
+    const cur = vaultRef.current.notes.find(n => n.id === id)
+    if (cur && !skipHist.current) {
+      const d = f(cur)
+      if (d.blocks && d.blocks !== cur.blocks) {
+        const h = (hist.current[id] ||= { u: [], r: [], t: 0 }), now = Date.now()
+        if (now - h.t > 700 || !h.u.length) { h.u.push(cur.blocks); if (h.u.length > 100) h.u.shift() }
+        h.t = now; h.r = []
+      }
+    }
     setVault(v => ({
       ...v, notes: v.notes.map(n => {
         if (n.id !== id) return n
@@ -87,6 +109,14 @@ export default function App() {
       }),
     }))
   }, [])
+  const undoRedo = (redo: boolean) => {
+    const id = activeIdRef.current, h = hist.current[id], cur = vaultRef.current.notes.find(n => n.id === id)
+    const from = redo ? h?.r : h?.u, to = redo ? h?.u : h?.r
+    if (!h || !cur || !from?.length) return notify(redo ? 'Nothing to redo.' : 'Nothing to undo.')
+    to!.push(cur.blocks); const blocks = from.pop()!
+    skipHist.current = true; patchNote(id, () => ({ blocks })); skipHist.current = false; h.t = 0; tick(x => x + 1)
+  }
+  undoFn.current = undoRedo
   const patchMap = (m: MindMap) => setVault(v => ({ ...v, maps: v.maps.map(x => x.id === m.id ? m : x) }))
 
   const askAI = useCallback((system: string, msgs: Msg[]) => askProviders(settingsRef.current, system, msgs, (i, o) =>
@@ -257,13 +287,17 @@ export default function App() {
 
   // ---- shortcuts
   useEffect(() => {
+    const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?.('input,textarea,math-field,.cm-editor')
     const k = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return
       const key = e.key.toLowerCase()
+      if ((key === 'z' || key === 'y') && !inField(e.target) && !document.querySelector('.qz,.modal')) { e.preventDefault(); undoFn.current(key === 'y' || e.shiftKey); return }
+      if (e.shiftKey) return
       if (key === 'k') { e.preventDefault(); setPalette(p => p === 'cmd' ? null : 'cmd') }
       else if (key === 'p') { e.preventDefault(); setPalette(p => p === 'switch' ? null : 'switch') }
     }
-    addEventListener('keydown', k); return () => removeEventListener('keydown', k)
+    const bi = (e: Event) => { const t = (e as InputEvent).inputType; if ((t === 'historyUndo' || t === 'historyRedo') && !inField(e.target)) { e.preventDefault(); undoFn.current(t === 'historyRedo') } }
+    addEventListener('keydown', k); addEventListener('beforeinput', bi, true); return () => { removeEventListener('keydown', k); removeEventListener('beforeinput', bi, true) }
   }, [])
 
   const commands = useMemo(() => [
@@ -295,8 +329,8 @@ export default function App() {
     const kids = vault.notes.filter(x => x.parentId === n.id), shut = collapsed[n.id]
     const lp = useLongPress((x, y) => setCtx({ x, y, kind: 'note', id: n.id }))
     return <>
-      <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable {...lp}
-        onDragStart={() => setDragId(n.id)} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (dragId && dragId !== n.id) reparent(dragId, n.id); setDragId(null) }}
+      <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel ' : '') + (overId === n.id ? 'over' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable {...lp}
+        onDragStart={() => setDragId(n.id)} onDragOver={e => { e.preventDefault(); if (dragId && dragId !== n.id) setOverId(n.id) }} onDragLeave={() => setOverId(null)} onDrop={e => { e.preventDefault(); e.stopPropagation(); if (dragId && dragId !== n.id) reparent(dragId, n.id); setDragId(null); setOverId(null) }}
         onClick={() => open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
         <FileText size={14} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
@@ -321,6 +355,7 @@ export default function App() {
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
     { label: 'Duplicate', icon: <Copy size={15} />, onClick: () => duplicate(id) },
+    { label: 'Move to…', icon: <ArrowUpToLine size={15} />, onClick: () => setMoveId(id) },
     { label: 'Move to top level', icon: <ArrowUpToLine size={15} />, onClick: () => reparent(id, null) },
     { divider: true, label: '' },
     { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onClick: () => deleteNote(id) },
@@ -346,6 +381,7 @@ export default function App() {
             <button className="icon" onClick={() => setModal('share')} title="Share or export"><Share2 size={17} /></button>
             <button className="icon" onClick={() => setModal('help')} title="Help"><CircleHelp size={17} /></button>
             <button className="icon" onClick={() => setModal('settings')} title="Settings"><Cog size={17} /></button></>}
+        <button className="icon" title="Theme" onClick={() => setSettings({ ...settings, theme: (settings.theme || 'dark') === 'dark' ? 'light' : (settings.theme || 'dark') === 'light' ? 'auto' : 'dark' })}>{(settings.theme || 'dark') === 'dark' ? <Moon size={17} /> : (settings.theme || 'dark') === 'light' ? <Sun size={17} /> : <SunMoon size={17} />}</button>
         <button className="icon" onClick={() => { setDrawer(d => !d); if (compact) setSidebar(false) }} title="Tutor and study tools"><PanelRight size={18} /></button>
       </header>
       <div className="body">
@@ -405,6 +441,17 @@ export default function App() {
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
+      {moveId && (() => {
+        const mv = vault.notes.find(n => n.id === moveId)!, bad = new Set<string>([moveId])
+        for (let ch = true; ch;) { ch = false; for (const n of vault.notes) if (n.parentId && bad.has(n.parentId) && !bad.has(n.id)) { bad.add(n.id); ch = true } }
+        const rows: { n: Note; d: number }[] = [], walk = (pid: string | null, d: number) => children(pid).forEach(n => { rows.push({ n, d }); walk(n.id, d + 1) })
+        walk(null, 0)
+        return <Modal title={`Move “${mv?.title || 'Untitled'}” into…`} onClose={() => setMoveId(null)}>
+          <div className="mv-list">
+            <button onClick={() => { reparent(moveId, null); setMoveId(null); notify('Moved to top level.') }}><ArrowUpToLine size={14} /> Top level</button>
+            {rows.map(({ n, d }) => <button key={n.id} disabled={bad.has(n.id)} style={{ paddingLeft: 12 + d * 18 }} onClick={() => { reparent(moveId, n.id); setCollapsed(c => ({ ...c, [n.id]: false })); setMoveId(null); notify(`Moved into “${n.title || 'Untitled'}”.`) }}><FileText size={14} /> {n.title || 'Untitled'}</button>)}
+          </div></Modal>
+      })()}
       {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
       {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
       {modal === 'newmap' && <NewMapDialog notes={vault.notes} activeId={note.id} ready={aiReady(settings)} onClose={() => setModal(null)}

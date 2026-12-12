@@ -6,7 +6,9 @@ import { testProvider } from './ai'
 import { Modal } from './ui'
 import { driveConnected, signIn, signOut } from './drive'
 
-export const ENV_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || ''
+// Public by design (a web OAuth client ID is not a secret); the env var can still override it.
+export const DEFAULT_CLIENT_ID = '175245789534-lcka6ecvthk8ieluc1fjl9tiirmd47ra.apps.googleusercontent.com'
+export const ENV_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) || DEFAULT_CLIENT_ID
 export const fmt = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'k' : String(n)
 
 export function ProviderCard({ p, onChange, onRemove }: { p: Provider; onChange: (p: Provider) => void; onRemove?: () => void }) {
@@ -56,6 +58,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
       </div>
       <div className="modal-scroll">
         {tab === 'ai' && <>
+          <label className="field"><span>Appearance</span><select value={s.theme || 'dark'} onChange={e => onChange({ ...s, theme: e.target.value as Settings['theme'] })}><option value="dark">Dark</option><option value="light">Light</option><option value="auto">Match my device</option></select></label>
           <label className="check"><input type="checkbox" checked={s.autoCorrect} onChange={e => onChange({ ...s, autoCorrect: e.target.checked })} /> Fix common typos as I type</label>
           <label className="check"><input type="checkbox" checked={s.autoApply !== false} onChange={e => onChange({ ...s, autoApply: e.target.checked })} /> Let the tutor act on its own (build mind maps with pages, add diagrams, save notes)</label>
           <p className="muted">Add a key for any provider. ONYX tries them in the order below and automatically moves to the next if one fails or runs out of quota.</p>

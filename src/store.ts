@@ -22,7 +22,7 @@ export const defaultSettings = (): Settings => ({
   chain: [], autoSelect: true, freeOnly: false,
   syncMode: 'local', syncInterval: 30, conflict: 'latest',
   googleClientId: '', driveFolder: 'ONYX',
-  usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0, autoCorrect: true, autoApply: true, externalAI: false, inboxSeen: [],
+  usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0, theme: 'dark', autoCorrect: true, autoApply: true, externalAI: false, inboxSeen: [],
 })
 
 const K = { vault: 'onyx.vault.v2', settings: 'onyx.settings.v2', history: 'onyx.history.v2', setup: 'onyx.setup.v2' }
