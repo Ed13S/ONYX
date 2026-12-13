@@ -21,10 +21,21 @@ Tools
 const slug = s => String(s || 'note').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 50) || 'note'
 const q = s => `"${String(s).replace(/"/g, "'").replace(/\n/g, ' ')}"`
 let seq = 0
+const box = env => env.INBOX.get(env.INBOX.idFromName('main'))
+const boxCall = (env, path, body) => box(env).fetch('https://box' + path, body ? { method: 'POST', body: JSON.stringify(body) } : undefined).then(r => r.json())
+export class Inbox {
+  constructor(state) { this.st = state.storage }
+  async fetch(req) {
+    const p = new URL(req.url).pathname, b = req.method === 'POST' ? await req.json() : null
+    if (p === '/put') { await this.st.put(b.id, b.item); return Response.json({ ok: true }) }
+    if (p === '/del') { await this.st.delete(b.ids || []); return Response.json({ ok: true }) }
+    const m = await this.st.list({ prefix: 'n:', limit: 30 }); return Response.json({ items: [...m].map(([id, v]) => ({ id, ...v })) })
+  }
+}
 async function put(env, { title, markdown, parent, tags, append }) {
   const fm = ['---', `title: ${q(title)}`, parent ? `parent: ${q(parent)}` : '', tags?.length ? `tags: [${tags.join(', ')}]` : '', append ? 'append: true' : '', 'source: relay', '---', ''].filter(l => l !== '')
   const id = `n:${String(Date.now()).padStart(14, '0')}:${String(seq++).padStart(3, '0')}:${Math.random().toString(36).slice(2, 6)}`
-  await env.INBOX.put(id, JSON.stringify({ name: `${slug(title)}.md`, text: fm.join('\n') + '\n\n' + String(markdown || '').trim() + '\n' }), { expirationTtl: 60 * 60 * 24 * 14 })
+  await boxCall(env, '/put', { id, item: { name: `${slug(title)}.md`, text: fm.join('\n') + '\n\n' + String(markdown || '').trim() + '\n' } })
 }
 const str = { type: 'string' }
 const TOOLS = [
@@ -74,10 +85,9 @@ export default {
       return out ? json(out) : new Response(null, { status: 202, headers: CORS })
     }
     if (parts[0] === 'inbox') {
-      if (req.method === 'POST') { const { ids } = await req.json().catch(() => ({ ids: [] })); await Promise.all((ids || []).filter(i => /^n:/.test(i)).map(i => env.INBOX.delete(i))); return json({ ok: true }) }
-      const list = await env.INBOX.list({ prefix: 'n:', limit: 30 })
-      const items = await Promise.all(list.keys.map(async k => { const v = await env.INBOX.get(k.name, 'json'); return v ? { id: k.name, ...v } : null }))
-      return json({ items: items.filter(Boolean) })
+      if (!env.INBOX) return json({ error: 'Storage is not attached to this Worker.' }, 500)
+      if (req.method === 'POST') { const { ids } = await req.json().catch(() => ({ ids: [] })); await boxCall(env, '/del', { ids: (ids || []).filter(i => /^n:/.test(i)) }); return json({ ok: true }) }
+      return json(await boxCall(env, '/list'))
     }
     return json({ error: 'Not found' }, 404)
   },
