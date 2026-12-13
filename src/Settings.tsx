@@ -126,7 +126,7 @@ import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
 function McpPanel() {
   const [st, setSt] = useState<{ name: string; ok: boolean } | null>(null), [msg, setMsg] = useState(''), [app, setApp] = useState<McpApp>('gemini')
-  const refresh = () => inboxStatus().then(setSt)
+  const refresh = () => inboxStatus().then(setSt).catch(() => setSt(null))
   useEffect(() => { refresh() }, [])
   const site = location.origin + location.pathname.replace(/[^/]*$/, '')
   const cmd = setupCommand(app, site), info = MCP_APPS.find(x => x.id === app)!

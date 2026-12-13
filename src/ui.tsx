@@ -25,13 +25,19 @@ export function ContextMenu({ x, y, items, close }: { x: number; y: number; item
   )
 }
 
+import { Component } from 'react'
+class Guard extends Component<{ children: ReactNode }, { err: string }> {
+  state = { err: '' }
+  static getDerivedStateFromError(e: unknown) { return { err: String((e as Error)?.stack || e).slice(0, 600) } }
+  render() { return this.state.err ? <div className="guide open"><b>Something went wrong in this panel.</b><pre className="code">{this.state.err}</pre><p className="muted small">Please send this text to Claude.</p></div> : this.props.children }
+}
 export function Modal({ title, onClose, children, wide, className = '' }: { title?: string; onClose: () => void; children: ReactNode; wide?: boolean; className?: string }) {
   useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); addEventListener('keydown', k); return () => removeEventListener('keydown', k) }, [onClose])
   return (
     <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${wide ? 'wide' : ''} ${className}`}>
         <div className="modal-head">{title && <h2>{title}</h2>}<button className="icon" onClick={onClose} aria-label="Close"><X size={18} /></button></div>
-        {children}
+        <Guard>{children}</Guard>
       </div>
     </div>
   )
