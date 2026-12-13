@@ -1,6 +1,7 @@
 name = "onyx-relay"
 main = "worker.js"
 compatibility_date = "2025-01-01"
+keep_vars = true   # keep ONYX_SECRET (set in the dashboard) when redeploying
 
 # Notes wait here until ONYX collects them. Cloudflare sets this storage up automatically on deploy.
 [[durable_objects.bindings]]
