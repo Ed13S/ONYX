@@ -1,0 +1,7 @@
+name = "onyx-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# Notes wait here (for up to 14 days) until ONYX collects them. Cloudflare creates this store for you on first deploy.
+[[kv_namespaces]]
+binding = "INBOX"

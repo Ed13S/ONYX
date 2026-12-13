@@ -39,6 +39,7 @@ export interface Provider { id: string; kind: ProviderKind; name: string; apiKey
 export interface Usage { input: number; output: number; requests: number; cost: number }
 
 export interface Settings {
+  relayUrl?: string
   providers: Provider[]
   chain: string[]
   autoSelect: boolean

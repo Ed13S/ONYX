@@ -74,3 +74,6 @@ xattr -cr /Applications/ONYX.app
 
 ## Connect outside AI tools (MCP, free)
 Download `onyx-mcp.mjs` (Settings → Outside AI), point your MCP-capable AI app at it, and choose the same inbox folder in ONYX. See Settings → Outside AI for the config snippet.
+
+## Cloud AIs writing straight into ONYX (Claude.ai, ChatGPT)
+`relay/` is a free Cloudflare Worker that speaks MCP over HTTPS. Deploy it from the Cloudflare dashboard (Workers & Pages → Import a repository → `Ed13S/ONYX`, root directory `relay`), add an `ONYX_SECRET` variable, then paste `https://…workers.dev/mcp/<secret>` into ONYX (Settings → Outside AI) and into your AI's custom connector. Notes arrive as drafts while ONYX is open.

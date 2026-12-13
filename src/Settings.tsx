@@ -96,6 +96,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
         {tab === 'auto' && <AutomationsPanel s={s} onChange={onChange} onRun={onRunAuto} onEmailPermission={onEmailPermission} />}
         {tab === 'ext' && <>
           <EasyPanel onImport={onImportAI} />
+          <RelayPanel s={s} onChange={onChange} />
           <McpPanel />
           <p className="muted">Let ChatGPT, Claude, Gemini or any AI that can use Google Drive add notes to ONYX. They save a file into a Drive folder, and ONYX imports it as a draft the next time it syncs.</p>
           <label className="check"><input type="checkbox" checked={s.externalAI} onChange={e => { onChange({ ...s, externalAI: e.target.checked, syncMode: e.target.checked ? 'drive' : s.syncMode }); signOut() }} /> Import notes that outside AIs save to Google Drive</label>
@@ -122,6 +123,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
 import { SKILL_TEXT } from './pack'
+import { testRelay } from './relay'
 import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
 function McpPanel() {
@@ -174,5 +176,25 @@ function EasyPanel({ onImport }: { onImport: () => void }) {
       <li>Ask it for notes (“transistors as switches, with worked examples”). It replies with one code block. Press its <b>Copy</b> button.</li>
       <li>Paste anywhere in ONYX (Ctrl/Cmd+V). Every page and its nesting appear as drafts. Or <button className="btn" onClick={onImport}>open the import box</button> to paste or drop a file.</li>
     </ol>
+  </div>
+}
+
+// ---- cloud AIs (Claude.ai, ChatGPT) writing straight into ONYX through a free Cloudflare relay
+function RelayPanel({ s, onChange }: { s: Settings; onChange: (s: Settings) => void }) {
+  const [msg, setMsg] = useState('')
+  return <div className="guide open">
+    <b>Let Claude.ai or ChatGPT write straight into ONYX (no copy and paste)</b>
+    <p className="muted small">A free Cloudflare “relay” sits between the AI and ONYX. One-time setup, about 5 minutes, no terminal. Needs a Claude plan or ChatGPT plan that supports custom connectors. Gemini’s website can’t use these; use the skill above for Gemini.</p>
+    <ol>
+      <li>Sign up free at cloudflare.com. Open <b>Workers &amp; Pages → Create → Import a repository</b> and pick <code>Ed13S/ONYX</code>. Set the <b>root directory</b> to <code>relay</code> and deploy.</li>
+      <li>In that Worker: <b>Settings → Variables and secrets → Add</b>: name <code>ONYX_SECRET</code>, value any long random text (20+ characters, letters and digits). Deploy again.</li>
+      <li>Your address is <code>https://YOUR-WORKER.workers.dev/mcp/YOUR-SECRET</code>. Paste it here:
+        <div className="row" style={{ gap: 8, marginTop: 6 }}><input style={{ flex: 1 }} placeholder="https://onyx-relay.you.workers.dev/mcp/your-secret" value={s.relayUrl || ''} onChange={e => { onChange({ ...s, relayUrl: e.target.value.trim() }); setMsg('') }} />
+          <button className="btn" onClick={async () => setMsg(await testRelay(s.relayUrl || ''))}>Test</button></div>
+        {msg && <p className="muted small">{msg}</p>}</li>
+      <li>Add the same address in your AI: <b>Claude.ai</b> → Settings → Connectors → Add custom connector. <b>ChatGPT</b> → Settings → Connectors → Developer mode → Add. No sign-in needed.</li>
+      <li>Ask: “Use ONYX to make notes on transistors as switches.” Drafts appear here within about 15 seconds while ONYX is open.</li>
+    </ol>
+    <p className="muted small">Keep the address private: anyone who has it can add draft notes. Change <code>ONYX_SECRET</code> to cut them off.</p>
   </div>
 }

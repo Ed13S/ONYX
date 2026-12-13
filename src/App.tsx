@@ -19,6 +19,7 @@ import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, typ
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
+import { ackRelay, pullRelay } from './relay'
 import { PACK_MARK, parsePack } from './pack'
 import { draftAutomation, isDue, runAutomation } from './automations'
 import { ApproveAutomation } from './AutomationsUI'
@@ -409,6 +410,12 @@ export default function App() {
   // local AI-inbox folder (written by the ONYX MCP server or anything else that saves .md files)
   const checkFolder = useCallback(async (ask = false) => { try { takeInbox(await readInbox(settingsRef.current.inboxSeen, ask)) } catch { /* folder gone */ } }, [])
   useEffect(() => { const t = setInterval(() => checkFolder(false), 15000); const f = setTimeout(() => checkFolder(false), 1500); return () => { clearInterval(t); clearTimeout(f) } }, [])
+  // notes sent by cloud AIs through the ONYX relay (Claude.ai / ChatGPT connectors)
+  const checkRelay = useCallback(async () => {
+    const u = settingsRef.current.relayUrl; if (!u) return
+    try { const items = await pullRelay(u, settingsRef.current.inboxSeen); if (items.length) { takeInbox(items); ackRelay(u, items) } } catch { /* relay offline */ }
+  }, [])
+  useEffect(() => { const t = setInterval(checkRelay, 15000), f = setTimeout(checkRelay, 2500); return () => { clearInterval(t); clearTimeout(f) } }, [])
   const runSync = useCallback(async (interactive = false) => {
     const s = settingsRef.current; if (s.syncMode !== 'drive' || syncing.current) return
     const cid = ENV_CLIENT_ID || s.googleClientId; if (!cid) return setStatus('Setup needed')
