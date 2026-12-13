@@ -45,34 +45,35 @@ export async function genMindmap(ask: Ask, topic: string, context: string, noteI
   return mapFromBranches(topic, j.branches, noteId)
 }
 
-export interface PageJob { noteId: string; label: string; path: string; summary: string; links: import('./types').Block[] }
+export interface PageJob { noteId: string; label: string; path: string; summary: string; links: import('./types').Block[]; deep?: boolean }
 
 /** Step 1: a quick outline → notes (with a summary each) + mind map. Full pages are written afterwards by writePage. */
+export const wantsDepth = (t: string) => /in[- ]?depth|detailed|thorough|comprehensive|extensive|more detail|deep(er)? dive|go deeper|longer/i.test(t)
 export async function genTopic(ask: Ask, request: string, context: string): Promise<{ notes: Note[]; map: MindMap; jobs: PageJob[] }> {
   type K = { label: string; icon?: string; summary?: string }
   const j = await askJSON<{ title?: string; overview?: string; icon?: string; branches?: (K & { children?: K[] })[] }>(ask, 'You are a teacher planning a complete study topic. Reply with ONLY JSON: {"title":"…","overview":"2-3 sentence overview","icon":"name","branches":[{"label":"1-4 words","icon":"name","summary":"one sentence on what this page covers","children":[{"label":"1-4 words","icon":"name","summary":"one sentence"}]}]}. 4 to 6 branches, 2 to 4 children each, a sensible teaching order, exam-ready, Australian VCE style where relevant. ' + iconHint(),
     [{ role: 'user', content: `${request}${context ? `\n\nSource material:\n${context.slice(0, 8000)}` : ''}` }], x => !!x?.branches?.length)
   if (!j?.branches?.length) throw new Error('Could not read the AI’s answer. Try again.')
-  const now = Date.now(), title = (j.title || request).slice(0, 80), jobs: PageJob[] = []
+  const now = Date.now(), title = (j.title || request).slice(0, 80), jobs: PageJob[] = [], deep = wantsDepth(request)
   const mk = (t: string, summary: string, parentId: string | null): Note => ({ id: uid('n'), title: t, parentId, tags: ['ai-built'], createdAt: now, updatedAt: now, cards: [], blocks: textToBlocks(summary || '') })
   const root = mk(title, j.overview || '', null), notes: Note[] = [root], branches: Branch[] = [], rootLinks: Note[] = []
   for (const b of j.branches.slice(0, 7)) {
     const bn = mk(b.label, b.summary || '', root.id), ks = (b.children || []).slice(0, 5), kn = ks.map(c => mk(c.label, c.summary || '', bn.id))
     const links = kn.length ? [block('h3', 'Sub-topics'), ...kn.map(k => block('link', k.title, { ref: k.id }))] : []
     bn.blocks.push(...links); notes.push(bn, ...kn); rootLinks.push(bn)
-    jobs.push({ noteId: bn.id, label: b.label, path: `${title} > ${b.label}`, summary: b.summary || '', links })
-    ks.forEach((c, i) => jobs.push({ noteId: kn[i].id, label: c.label, path: `${title} > ${b.label} > ${c.label}`, summary: c.summary || '', links: [] }))
+    jobs.push({ noteId: bn.id, label: b.label, path: `${title} > ${b.label}`, summary: b.summary || '', links, deep })
+    ks.forEach((c, i) => jobs.push({ noteId: kn[i].id, label: c.label, path: `${title} > ${b.label} > ${c.label}`, summary: c.summary || '', links: [], deep }))
     branches.push({ label: b.label, icon: b.icon, noteId: bn.id, children: ks.map((c, i) => ({ label: c.label, icon: c.icon, noteId: kn[i].id })) })
   }
   const rl = [block('h3', 'Pages'), ...rootLinks.map(l => block('link', l.title, { ref: l.id }))]
-  root.blocks.push(...rl); jobs.unshift({ noteId: root.id, label: title, path: title, summary: j.overview || '', links: rl })
+  root.blocks.push(...rl); jobs.unshift({ noteId: root.id, label: title, path: title, summary: j.overview || '', links: rl, deep })
   const map = mapFromBranches(title, branches, root.id, libIcon(j.icon)); root.mapId = map.id
   return { notes, map, jobs }
 }
 
 /** Step 2: one rich study page. Also used to improve an existing thin note (pass it as `existing`). */
-export async function writePage(ask: Ask, o: { path: string; label: string; summary?: string; context?: string; existing?: string }): Promise<string> {
-  const r = await ask(`You are an expert teacher writing ONE page of study notes. Reply with Markdown only, no preamble, no title line. Use exactly these sections where they apply: "## Overview" (2-3 sentences), "## Key ideas" (bullets, **bold** the key terms, each with a short explanation), "## Key formulas" (each as $latex$ with every symbol defined and units), "## Worked example" (realistic numbers, numbered steps, final answer with units), "## Common mistakes" (2-4 bullets), "## Quick check" (3 questions, each followed by "Answer: …"). Aim for 300-450 words. Be accurate and specific, never vague or padded; skip a section only if it truly doesn't apply. Write maths as $latex$.${o.existing ? ' The student already wrote the notes below: keep every fact they wrote, fix errors, and expand them into the full structure.' : ''}`,
+export async function writePage(ask: Ask, o: { path: string; label: string; summary?: string; context?: string; existing?: string; deep?: boolean }): Promise<string> {
+  const r = await ask(`You are an expert teacher writing ONE page of study notes. Reply with Markdown only, no preamble, no title line. Use exactly these sections where they apply: "## Overview" (2-3 sentences), "## Key ideas" (bullets, **bold** the key terms, each with a short explanation), "## Key formulas" (each as $latex$ with every symbol defined and units), "## Worked example" (realistic numbers, numbered steps, final answer with units), "## Common mistakes" (2-4 bullets), "## Quick check" (3 questions, each followed by "Answer: …"). ${o.deep ? 'The student asked for IN-DEPTH notes: write 800-1200 words. Add a "## How it works" section that explains the mechanism step by step (derive formulas, explain why), give TWO worked examples of increasing difficulty, add "## Exam tips" and 5 questions in "## Quick check". Never pad; go deeper, not wider.' : 'Aim for 300-450 words.'} Be accurate and specific, never vague or padded; skip a section only if it truly doesn't apply. Write maths as $latex$.${o.existing ? ' The student already wrote the notes below: keep every fact they wrote, fix errors, and expand them into the full structure.' : ''}`,
     [{ role: 'user', content: `Topic path: ${o.path}\nPage: ${o.label}${o.summary ? `\nCovers: ${o.summary}` : ''}${o.existing ? `\n\nStudent's current notes:\n${o.existing.slice(0, 5000)}` : ''}${o.context ? `\n\nSource material:\n${o.context.slice(0, 3000)}` : ''}` }])
   return r.text.replace(/^```(?:markdown|md)?\n?|```$/g, '').trim()
 }

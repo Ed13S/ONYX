@@ -107,7 +107,10 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
       const co = curveOff(a, b); onChange({ ...m, edges: m.edges.map(x => x.id === d.id ? { ...x, bx: Math.round(w.x - (a.x + b.x) / 2 - co.x / 2), by: Math.round(w.y - (a.y + b.y) / 2 - co.y / 2) } : x), updatedAt: Date.now() })
     }
   }
-  const up = () => { drag.current = null }
+  const up = () => {
+    const d = drag.current; drag.current = null
+    if (d && d.kind === 'node' && !d.moved && !pinch.current) { const n = mapRef.current.nodes.find(x => x.id === d.id); if (n?.noteId && confirm(`Open the page “${n.label}”?`)) onOpenNote(n.noteId) }
+  }
 
   const addNode = (label: string, x: number, y: number, parent?: string, noteId?: string): MapNode => {
     const n: MapNode = { id: uid('n'), label, x, y, ...(noteId ? { noteId } : {}), ...(parent ? { color: node(parent)?.color } : {}) }

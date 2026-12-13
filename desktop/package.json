@@ -17,6 +17,7 @@
     "mac": { "category": "public.app-category.education", "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }], "identity": null },
     "win": { "target": [{ "target": "nsis", "arch": ["x64"] }] },
     "linux": { "target": ["AppImage"], "category": "Education" },
+    "fileAssociations": [{ "ext": "onyx", "name": "ONYX notes", "role": "Editor", "mimeType": "application/json" }],
     "artifactName": "ONYX-${version}-${os}-${arch}.${ext}"
   }
 }

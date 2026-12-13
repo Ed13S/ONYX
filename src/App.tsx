@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, FolderInput, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
+  ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
   Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, CheckSquare, Contrast, Sparkles,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
@@ -19,6 +19,8 @@ import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, typ
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
+import { Outline } from './Outline'
+import { buildOnyx, downloadOnyx, materialize, parseOnyx } from './share'
 import { ackRelay, pullRelay } from './relay'
 import { PACK_MARK, parsePack } from './pack'
 import { draftAutomation, isDue, runAutomation } from './automations'
@@ -58,7 +60,7 @@ export default function App() {
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline'>(null)
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
@@ -230,7 +232,7 @@ export default function App() {
         try {
           const existing = vaultRef.current.notes.find(n => n.id === j.noteId)
           const prior = existing && j.links.length === 0 && noteText(existing).split(/\s+/).length > 40 ? noteText(existing) : ''
-          const md = await writePage(askAI, { path: j.path, label: j.label, summary: j.summary, context, existing: prior || undefined })
+          const md = await writePage(askAI, { path: j.path, label: j.label, summary: j.summary, context, existing: prior || undefined, deep: j.deep })
           const blocks = [...textToBlocks(md), ...j.links]
           patchNote(j.noteId, () => ({ blocks }))
         } catch { failed++ }
@@ -373,14 +375,36 @@ export default function App() {
   }
 
   // ---- import
+  const importOnyx = async (text: string) => {
+    const f = parseOnyx(text); if (!f) return notify('That is not a valid .onyx file.')
+    const { notes, maps } = await materialize(f)
+    setVault(v => ({ ...v, notes: [...v.notes, ...notes], maps: [...v.maps, ...maps] }))
+    const first = notes.find(n => !n.parentId) || notes[0]; if (first) open(first.id)
+    notify(`Imported “${f.title}”: ${notes.length} note${notes.length === 1 ? '' : 's'}${maps.length ? ` and ${maps.length} mind map${maps.length === 1 ? '' : 's'}` : ''}. Find them tagged “imported”.`)
+  }
+  useEffect(() => {
+    const h = (e: Event) => { const d = (e as CustomEvent<{ name: string; text: string }>).detail; if (d?.text) importOnyx(d.text) }
+    addEventListener('onyx-open-file', h); return () => removeEventListener('onyx-open-file', h)
+  }, [])
+  const exportOnyx = async (rootId?: string) => {
+    const root = rootId ? vaultRef.current.notes.find(n => n.id === rootId) : undefined
+    const { file, bytes } = await buildOnyx(vaultRef.current, root ? root.title || 'Untitled' : 'ONYX notebook', rootId ? [rootId] : undefined)
+    downloadOnyx(file); notify(`Exported ${file.notes.length} note${file.notes.length === 1 ? '' : 's'} as a .onyx file${bytes > 20e6 ? ' (large: it includes attached files)' : ''}. Send it to anyone: they open it with Import.`)
+  }
+  const newFolder = async (parent: string | null = null) => {
+    const n = await createNote('New folder', parent ? 'child' : 'independent', parent || '')
+    setVault(v => ({ ...v, notes: v.notes.map(x => x.id === n.id ? { ...x, folder: true } : x) })); open(n.id)
+    setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 80)
+  }
   const importFiles = async (files: FileList) => {
     const added: Note[] = []
     for (const f of Array.from(files)) {
+      if (/\.onyx$/i.test(f.name)) { await importOnyx(await f.text()); continue }
       if (!/\.(md|markdown|txt)$/i.test(f.name)) continue
       const d = parseDraft({ id: f.name, name: f.name, text: await f.text() })
       added.push({ id: uid('n'), title: d.title, parentId: null, blocks: d.blocks, tags: d.tags, createdAt: Date.now(), updatedAt: Date.now(), cards: [] })
     }
-    if (!added.length) return notify('Choose Markdown (.md) or text files.')
+    if (!added.length) return
     setVault(v => ({ ...v, notes: [...v.notes, ...added] })); open(added[0].id); notify(`Imported ${added.length} note${added.length > 1 ? 's' : ''}.`)
   }
 
@@ -475,7 +499,12 @@ export default function App() {
   const commands = useMemo(() => [
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
+    { group: 'Create', label: 'New folder', run: () => newFolder(null) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'App', label: 'Show notebook outline (folders, notes, dates)', run: () => setModal('outline') },
+    { group: 'App', label: 'Export everything as a .onyx file', run: () => exportOnyx() },
+    { group: 'App', label: 'Export this note and its sub-notes as a .onyx file', run: () => exportOnyx(note.id) },
+    { group: 'App', label: 'Import a .onyx or Markdown file', run: () => importRef.current?.click() },
     { group: 'App', label: 'Import notes from an AI (paste or drop)', run: () => setImportOpen('') },
     { group: 'App', label: 'Check the AI inbox folder now', run: () => checkFolder(true) },
     { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
@@ -513,7 +542,7 @@ export default function App() {
         onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         {sel && <input type="checkbox" className="selbox" checked={sel.includes(n.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSel(n.id)} />}
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
-        <FileText size={14} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
+        {n.folder ? <Folder size={14} /> : <FileText size={14} />}<span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
         <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
       </div>
       {!shut && kids.map(k => <TreeRow key={k.id} n={k} depth={depth + 1} />)}
@@ -535,6 +564,8 @@ export default function App() {
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
     { label: 'Improve with AI', icon: <Sparkles size={15} />, onClick: () => improveNote(id) },
+    { label: 'New folder inside', icon: <FolderPlus size={15} />, onClick: () => newFolder(id) },
+    { label: 'Export as .onyx', icon: <Share2 size={15} />, onClick: () => exportOnyx(id) },
     { label: 'Duplicate', icon: <Copy size={15} />, onClick: () => duplicate(id) },
     { label: 'Move to…', icon: <ArrowUpToLine size={15} />, onClick: () => setMoveId(id) },
     { label: 'Move to top level', icon: <ArrowUpToLine size={15} />, onClick: () => reparent(id, null) },
@@ -589,8 +620,8 @@ export default function App() {
                 </div>))}
               {!vault.maps.length && <div className="empty small">One map per subject. Tap + to start.</div>}
             </div>
-            <div className="side-bot"><button onClick={() => importRef.current?.click()}><FolderInput size={14} /> Import Markdown</button><button onClick={() => newNote(null)}><Plus size={14} /> New note</button></div>
-            <input ref={importRef} type="file" accept=".md,.markdown,.txt" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
+            <div className="side-bot"><button onClick={() => importRef.current?.click()}><FolderInput size={14} /> Import (.md, .onyx)</button><button onClick={() => newNote(null)}><Plus size={14} /> New note</button></div>
+            <input ref={importRef} type="file" accept=".md,.markdown,.txt,.onyx" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
           </aside>
         )}
         <main>
@@ -625,6 +656,7 @@ export default function App() {
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.kind, ctx.id)} close={() => setCtx(null)} />}
       {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)} onImportAI={() => { setModal(null); setImportOpen('') }} onRunAuto={runAuto} onEmailPermission={enableEmail}
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
+      {modal === 'outline' && <Outline notes={vault.notes} maps={vault.maps} onOpen={open} onExport={exportOnyx} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
       {moveId && (() => {

@@ -27,9 +27,15 @@ async function createWindow() {
   })
   // keep the header clear of the macOS red/yellow/green buttons, and let the empty header drag the window
   if (process.platform === 'darwin') win.webContents.on('did-finish-load', () => win.webContents.insertCSS('header{padding-left:84px !important;-webkit-app-region:drag}header button,header input,header select,header a{-webkit-app-region:no-drag}'))
+  mainWin = win; win.webContents.on('did-finish-load', () => setTimeout(() => pendingFiles.splice(0).forEach(sendFile), 1200))
   win.loadURL(ok ? `http://localhost:${PORT}/` : 'https://ed13s.github.io/ONYX/')
 }
 
+// double-clicking a .onyx file opens it in ONYX (Mac: open-file; Windows: file path in argv)
+let mainWin = null; const pendingFiles = []
+const sendFile = fp => { try { const text = require('fs').readFileSync(fp, 'utf8'); if (mainWin && !mainWin.webContents.isLoading()) mainWin.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('onyx-open-file',{detail:${JSON.stringify({ name: require('path').basename(fp), text })}}))`); else pendingFiles.push(fp) } catch { /* unreadable */ } }
+app.on('open-file', (e, fp) => { e.preventDefault(); sendFile(fp) })
+process.argv.slice(1).filter(a => /\.onyx$/i.test(a)).forEach(a => pendingFiles.push(a))
 app.whenReady().then(() => {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []), { role: 'fileMenu' }, { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },

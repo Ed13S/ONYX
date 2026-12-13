@@ -25,7 +25,7 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
 }) {
   const ready = aiReady(settings)
   const [screen, setScreen] = useState<'setup' | 'play' | 'result'>('setup')
-  const [src, setSrc] = useState<'note' | 'pick' | 'file' | 'paste' | 'topic'>('note')
+  const [src, setSrc] = useState<'note' | 'pick' | 'dates' | 'file' | 'paste' | 'topic'>('note')
   const [picked, setPicked] = useState<string[]>([note.id]), [files, setFiles] = useState<Attachment[]>([]), [paste, setPaste] = useState(''), [topic, setTopic] = useState('')
   const [count, setCount] = useState(10), [types, setTypes] = useState<QType[]>(['mc', 'tf']), [diff, setDiff] = useState('mixed'), [mode, setMode] = useState<'practice' | 'exam'>('practice')
   const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [saved, setSaved] = useState<Saved[]>(loadSaved)
@@ -34,14 +34,19 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
   const [secs, setSecs] = useState(0), [limit, setLimit] = useState(0), [took, setTook] = useState(0)
   const fileIn = useRef<HTMLInputElement>(null)
 
+  const iso = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+  const [from, setFrom] = useState(iso(Date.now() - 6 * 864e5)), [to, setTo] = useState(iso(Date.now()))
+  const preset = (days: number) => { setFrom(iso(Date.now() - (days - 1) * 864e5)); setTo(iso(Date.now())) }
+  const dated = notes.filter(n => { const a = new Date(from + 'T00:00:00').getTime(), b = new Date(to + 'T23:59:59').getTime(); return (n.updatedAt >= a && n.updatedAt <= b) || (n.createdAt >= a && n.createdAt <= b) })
   const sourceText = () => {
+    if (src === 'dates') return dated.map(n => `# ${n.title}\n${noteText(n)}`).join('\n\n')
     if (src === 'note') return noteText(note)
     if (src === 'pick') return notes.filter(n => picked.includes(n.id)).map(n => `# ${n.title}\n${noteText(n)}`).join('\n\n')
     if (src === 'file') return attachmentPrompt(files)
     if (src === 'paste') return paste
     return ''
   }
-  const canGo = ready && types.length > 0 && (src === 'topic' ? !!topic.trim() : src === 'file' ? files.some(f => f.kind !== 'unsupported') : src === 'paste' ? paste.trim().length > 40 : src === 'pick' ? picked.length > 0 : noteText(note).trim().length > 20)
+  const canGo = ready && types.length > 0 && (src === 'topic' ? !!topic.trim() : src === 'file' ? files.some(f => f.kind !== 'unsupported') : src === 'paste' ? paste.trim().length > 40 : src === 'pick' ? picked.length > 0 : src === 'dates' ? dated.reduce((t, n) => t + noteText(n).length, 0) > 40 : noteText(note).trim().length > 20)
 
   const start = (list: Q[], name: string, id: string, m = mode) => {
     setQs(list); setTitle(name); setSid(id); setIdx(0); setAns(list.map(() => undefined)); setChecked(list.map(() => false)); setMarks(list.map(() => null)); setFlags(list.map(() => false))
@@ -55,7 +60,7 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
       const imgs = src === 'file' ? files.filter(f => f.kind === 'image').map(f => ({ mime: f.mime, data: f.data! })) : []
       const list = await generateQuiz(ask, { text, topic: src === 'topic' ? topic : undefined, count, types, diff, images: imgs })
       if (list.length < 2) throw new Error('The AI’s reply couldn’t be read as a quiz. Try again.')
-      const name = (src === 'note' ? note.title : src === 'topic' ? topic : src === 'file' ? files[0]?.name.replace(/\.\w+$/, '') : src === 'pick' ? (picked.length > 1 ? `${notes.find(n => n.id === picked[0])?.title} + ${picked.length - 1} more` : notes.find(n => n.id === picked[0])?.title) : 'Pasted text') || 'Quiz'
+      const name = (src === 'note' ? note.title : src === 'topic' ? topic : src === 'file' ? files[0]?.name.replace(/\.\w+$/, '') : src === 'dates' ? `Notes ${from} to ${to}` : src === 'pick' ? (picked.length > 1 ? `${notes.find(n => n.id === picked[0])?.title} + ${picked.length - 1} more` : notes.find(n => n.id === picked[0])?.title) : 'Pasted text') || 'Quiz'
       const id = uid('q'), s = [{ id, title: name + ' quiz', qs: list, best: -1, plays: 0, at: Date.now() }, ...saved]
       setSaved(s); store(s); start(list, name + ' quiz', id)
     } catch (e) { setErr((e as Error).message.replace('NO_PROVIDER', 'Add an AI key first.')) }
@@ -127,9 +132,13 @@ export function QuizMode({ note, notes, settings, ask, onClose, onCards, openSet
           <p className="qz-sub">From your notes, a file, pasted text or just a topic. Practice with instant feedback, or sit it as a timed exam.</p>
           {!ready && <div className="err">Add an AI key to generate quizzes. <button className="link" onClick={() => { onClose(); openSettings() }}>Open settings</button></div>}
           <div className="qz-card">
-            <div className="qz-tabs">{([['note', 'This note'], ['pick', 'Pick notes'], ['file', 'Upload file'], ['paste', 'Paste text'], ['topic', 'Topic only']] as const).map(([k, l]) => <button key={k} className={src === k ? 'on' : ''} onClick={() => setSrc(k)}>{l}</button>)}</div>
+            <div className="qz-tabs">{([['note', 'This note'], ['pick', 'Pick notes'], ['dates', 'By date'], ['file', 'Upload file'], ['paste', 'Paste text'], ['topic', 'Topic only']] as const).map(([k, l]) => <button key={k} className={src === k ? 'on' : ''} onClick={() => setSrc(k)}>{l}</button>)}</div>
             {src === 'note' && <p className="qz-hint">Quiz on “{note.title || 'Untitled'}”{noteText(note).trim().length <= 20 && ' (add some text to it first)'}.</p>}
             {src === 'pick' && <div className="qz-pick">{notes.filter(n => !n.aiDraft || true).map(n => <label key={n.id} className="check"><input type="checkbox" checked={picked.includes(n.id)} onChange={e => setPicked(p => e.target.checked ? [...p, n.id] : p.filter(x => x !== n.id))} /> {n.title || 'Untitled'}</label>)}</div>}
+            {src === 'dates' && <div className="qz-pick">
+              <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}><button className="btn" onClick={() => preset(1)}>Today</button><button className="btn" onClick={() => preset(7)}>Last 7 days</button><button className="btn" onClick={() => preset(30)}>Last 30 days</button></div>
+              <div className="row" style={{ gap: 8, margin: '8px 0' }}><label className="field inline"><span>From</span><input type="date" value={from} max={to} onChange={e => setFrom(e.target.value)} /></label><label className="field inline"><span>To</span><input type="date" value={to} min={from} onChange={e => setTo(e.target.value)} /></label></div>
+              <p className="qz-hint">{dated.length ? `${dated.length} note${dated.length > 1 ? 's' : ''} created or edited in this range: ` + dated.slice(0, 8).map(n => n.title || 'Untitled').join(', ') + (dated.length > 8 ? '…' : '') : 'No notes were created or edited in this range.'}</p></div>}
             {src === 'file' && <>
               <div className="qz-drop" onClick={() => fileIn.current?.click()} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); addFiles(e.dataTransfer.files) }}>
                 <FileUp size={26} /><b>Drop PDFs, Word files, images or text here</b><small>or click to choose</small>

@@ -28,6 +28,7 @@ export interface Note {
   cards: Card[]
   mapId?: string
   aiDraft?: boolean
+  folder?: boolean       // a folder: just a container for other notes
 }
 
 export interface MapNode { id: string; label: string; icon?: string; x: number; y: number; noteId?: string; color?: string }
@@ -64,7 +65,7 @@ export interface Settings {
 export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number; deleted?: Record<string, number> }
 
 // ---- automations: recipes made only of actions ONYX already has
-export type Sched = { kind: 'manual' } | { kind: 'daily'; time: string } | { kind: 'weekly'; day: number; time: string }
+export type Sched = { kind: 'manual' } | { kind: 'once'; at: number } | { kind: 'daily'; time: string } | { kind: 'weekly'; day: number; time: string }
 export type Act =
   | { do: 'quiz'; scope: 'week' | 'note' | 'all'; count: number }
   | { do: 'flashcards'; scope: 'week' | 'all'; count: number }

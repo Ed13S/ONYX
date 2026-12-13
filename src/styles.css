@@ -218,3 +218,6 @@ button{touch-action:manipulation}
 .modal,.modal-scroll,.guide{min-width:0;max-width:100%}.modal-scroll{overflow-x:hidden}
 pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150px;max-width:100%;margin:8px 0;padding:10px;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;user-select:all}
 .copybox span{min-width:0;overflow-wrap:anywhere}
+.ol{max-height:60vh;overflow:auto;margin-top:8px}.ol-row{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px}.ol-row:hover{background:var(--hover,rgba(127,127,127,.12))}
+.ol-name{flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:none;border:0;color:inherit;text-align:left;cursor:pointer;padding:3px}.ol-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ol-tw,.ol-ex{background:none;border:0;color:inherit;cursor:pointer;opacity:.7;padding:2px}.ol-ex:hover{opacity:1}

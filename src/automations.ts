@@ -12,6 +12,7 @@ const clock = (t: string) => { const [h, m] = t.split(':').map(Number); return `
 /** The most recent scheduled moment at or before `now` (null for manual automations). */
 export function lastDue(s: Sched, now = Date.now()): number | null {
   if (s.kind === 'manual') return null
+  if (s.kind === 'once') return s.at <= now ? s.at : null
   const [h, m] = s.time.split(':').map(Number), d = new Date(now); d.setHours(h, m, 0, 0)
   if (s.kind === 'daily') return d.getTime() <= now ? d.getTime() : d.getTime() - 864e5
   d.setDate(d.getDate() - ((d.getDay() - s.day + 7) % 7))
@@ -24,12 +25,12 @@ export const describeAct = (x: Act): string =>
   : x.do === 'flashcards' ? `make ${x.count} flashcards from ${x.scope === 'week' ? 'this week’s notes' : 'all your notes'}`
   : x.do === 'summary' ? `write a summary of the last ${x.days} day${x.days > 1 ? 's' : ''} of notes`
   : x.do === 'note' ? `write a note called “${x.title}”` : `remind you: “${x.text}”`
-export const describeSched = (s: Sched) => s.kind === 'manual' ? 'Only when you press Run' : s.kind === 'daily' ? `Every day at ${clock(s.time)}` : `Every ${DAYS[s.day]} at ${clock(s.time)}`
+export const describeSched = (s: Sched) => s.kind === 'manual' ? 'Only when you press Run' : s.kind === 'once' ? `Once, ${new Date(s.at).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}` : s.kind === 'daily' ? `Every day at ${clock(s.time)}` : `Every ${DAYS[s.day]} at ${clock(s.time)}`
 
 /** Turn a plain-English request into a recipe made only of actions ONYX already has. */
 export async function draftAutomation(ask: Ask, request: string): Promise<{ ok: true; a: Automation } | { ok: false; reason: string }> {
   const j = await askJSON<{ supported?: boolean; reason?: string; name?: string; schedule?: Record<string, unknown>; actions?: Record<string, unknown>[]; notifyEmail?: boolean }>(ask,
-    `You turn a student's request into an ONYX automation. ONYX can ONLY do these actions: {"do":"quiz","scope":"week|note|all","count":5-20}, {"do":"flashcards","scope":"week|all","count":5-20}, {"do":"summary","days":1-30}, {"do":"note","title":"…","prompt":"what to write"}, {"do":"remind","text":"…"}. Schedule is {"kind":"daily","time":"HH:MM"} or {"kind":"weekly","day":0-6 (0 is Sunday),"time":"HH:MM"} or {"kind":"manual"} (24-hour time, default 18:00). Reply with ONLY JSON: {"supported":true,"name":"short name","schedule":{…},"actions":[…],"notifyEmail":false} (notifyEmail true only if they asked for email). If the request needs anything else (messaging other people, editing or deleting files, spending money, running code, browsing the web), reply {"supported":false,"reason":"one plain sentence on what ONYX can't do here and what it can"}.`,
+    `You turn a student's request into an ONYX automation. ONYX can ONLY do these actions: {"do":"quiz","scope":"week|note|all","count":5-20}, {"do":"flashcards","scope":"week|all","count":5-20}, {"do":"summary","days":1-30}, {"do":"note","title":"…","prompt":"what to write"}, {"do":"remind","text":"…"}. Schedule is {"kind":"once","date":"YYYY-MM-DD","time":"HH:MM"} for a single one-off ("tonight at 7:30", "tomorrow 8am"), or {"kind":"daily","time":"HH:MM"} or {"kind":"weekly","day":0-6 (0 is Sunday),"time":"HH:MM"} or {"kind":"manual"} (24-hour time: 7:30pm is 19:30, 7:30am is 07:30; only use 18:00 if no time is given). The student's current local date and time is ${new Date().toString()}. Reply with ONLY JSON: {"supported":true,"name":"short name","schedule":{…},"actions":[…],"notifyEmail":false} (notifyEmail true only if they asked for email). If the request needs anything else (messaging other people, editing or deleting files, spending money, running code, browsing the web), reply {"supported":false,"reason":"one plain sentence on what ONYX can't do here and what it can"}.`,
     [{ role: 'user', content: request }], x => x != null)
   if (!j) return { ok: false, reason: 'I couldn’t turn that into an automation. Try rephrasing, for example “every Sunday at 6pm, quiz me on this week’s notes”.' }
   if (!j.supported) return { ok: false, reason: j.reason || 'ONYX can’t automate that yet. It can make quizzes, flashcards and summaries, write notes and remind you, on a daily or weekly schedule.' }
@@ -43,7 +44,9 @@ export async function draftAutomation(ask: Ask, request: string): Promise<{ ok: 
   }
   if (!acts.length) return { ok: false, reason: 'None of that is something ONYX can automate yet. It can make quizzes, flashcards and summaries, write notes and remind you.' }
   const sc = j.schedule || {}
-  const sched: Sched = sc.kind === 'daily' ? { kind: 'daily', time: timeOk(sc.time) } : sc.kind === 'weekly' ? { kind: 'weekly', day: clampN(sc.day, 0, 6, 0), time: timeOk(sc.time) } : { kind: 'manual' }
+  let once: number | null = null
+  if (sc.kind === 'once') { const d = new Date(`${String(sc.date)}T${timeOk(sc.time)}:00`).getTime(); if (Number.isFinite(d)) once = d <= Date.now() ? d + 864e5 : d }
+  const sched: Sched = once !== null ? { kind: 'once', at: once } : sc.kind === 'daily' ? { kind: 'daily', time: timeOk(sc.time) } : sc.kind === 'weekly' ? { kind: 'weekly', day: clampN(sc.day, 0, 6, 0), time: timeOk(sc.time) } : { kind: 'manual' }
   return { ok: true, a: { id: uid('a'), name: String(j.name || 'Automation').slice(0, 60), sched, acts, notifyApp: true, notifyEmail: !!j.notifyEmail, enabled: true, created: Date.now() } }
 }
 
