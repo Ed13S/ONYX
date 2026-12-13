@@ -18,10 +18,11 @@ function loadGIS(): Promise<void> {
   return gisLoading
 }
 
+try { const t = JSON.parse(localStorage.getItem('onyx.tok') || 'null'); if (t && t.exp > Date.now()) { token = t.token; tokenExp = t.exp } } catch { /* ignore */ }
 export const driveConnected = () => !!token && Date.now() < tokenExp
 
 /** Opens the normal "Sign in with Google" popup. Needs only an OAuth Client ID (no billing). */
-export const signOut = () => { token = ''; tokenExp = 0 }
+export const signOut = () => { token = ''; tokenExp = 0; try { localStorage.removeItem('onyx.tok') } catch { /* ignore */ } }
 export async function signIn(clientId: string, interactive = true, external = false, email = false): Promise<void> {
   await loadGIS()
   await new Promise<void>((res, rej) => {
@@ -31,7 +32,7 @@ export async function signIn(clientId: string, interactive = true, external = fa
       prompt: interactive ? 'select_account' : '',
       callback: (r: { access_token?: string; expires_in?: number; error?: string }) => {
         if (r.error || !r.access_token) return rej(new Error(r.error || 'Sign-in cancelled'))
-        token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000 - 60000; res()
+        token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000 - 60000; try { localStorage.setItem('onyx.tok', JSON.stringify({ token, exp: tokenExp })) } catch { /* ignore */ } res()
       },
       error_callback: (e: { type?: string }) => rej(new Error(e.type || 'Sign-in cancelled')),
     })
@@ -80,9 +81,14 @@ const sameText = (a: Note, b: Note) => JSON.stringify([a.title, a.blocks]) === J
 
 /** Merges local + remote. "latest" keeps the newest edit and silently stores the older one in history. */
 export function merge(local: Vault, remote: Vault, mode: 'latest' | 'diff', lastSync: number): { vault: Vault; conflicts: Conflict[] } {
+  // tombstones: ids deleted on either side stay deleted unless edited after the delete
+  const deleted: Record<string, number> = { ...(remote.deleted || {}) }
+  for (const [k, t] of Object.entries(local.deleted || {})) deleted[k] = Math.max(deleted[k] || 0, t)
+  const dead = (id: string, at: number) => (deleted[id] || 0) >= at
   const notes = new Map(local.notes.map(n => [n.id, n]))
   const conflicts: Conflict[] = []
   for (const r of remote.notes) {
+    if (dead(r.id, r.updatedAt)) continue
     const l = notes.get(r.id)
     if (!l) { notes.set(r.id, r); continue }
     if (sameText(l, r)) continue
@@ -90,8 +96,8 @@ export function merge(local: Vault, remote: Vault, mode: 'latest' | 'diff', last
     if (r.updatedAt > l.updatedAt) { pushHistory(l); notes.set(r.id, r) } else pushHistory(r)
   }
   const maps = new Map(local.maps.map(m => [m.id, m]))
-  for (const m of remote.maps) { const l = maps.get(m.id); if (!l || m.updatedAt > l.updatedAt) maps.set(m.id, m) }
-  return { vault: { notes: [...notes.values()], maps: [...maps.values()], savedAt: Date.now() }, conflicts }
+  for (const m of remote.maps) { if (dead(m.id, m.updatedAt)) continue; const l = maps.get(m.id); if (!l || m.updatedAt > l.updatedAt) maps.set(m.id, m) }
+  return { vault: { notes: [...notes.values()].filter(n => !dead(n.id, n.updatedAt)), maps: [...maps.values()].filter(m => !dead(m.id, m.updatedAt)), savedAt: Date.now(), deleted }, conflicts }
 }
 
 export async function syncVault(local: Vault, folderName: string, mode: 'latest' | 'diff', lastSync: number, clientId: string, external = false, seen: string[] = []): Promise<SyncResult> {

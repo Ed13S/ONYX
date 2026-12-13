@@ -64,7 +64,13 @@ All rights reserved. You may use ONYX through the link above, or open an unmodif
 Open the site in **Safari**, tap **Share → Add to Home Screen**. ONYX then launches full screen like an app, keeps working offline, and uses the same Google sign-in. (Safari is required on iOS; Chrome on iPad can't install web apps.)
 
 ## Desktop apps (Mac / Windows)
-Run **Actions → Desktop apps → Run workflow** (or push a `v*` tag). Download the `.dmg` / `.exe` from the run's artifacts or the release. The apps are unsigned: on Mac, right-click → Open the first time. Add `http://localhost:47321` to your Google OAuth client's *Authorized JavaScript origins* so sign-in works in the desktop app.
+Run **Actions → Desktop apps → Run workflow** (or push a `v*` tag). Download the `.dmg` / `.exe` from the run's artifacts or the release. The apps are unsigned. On Mac, after dragging ONYX into Applications, run this once in Terminal, then open it normally:
+
+```
+xattr -cr /Applications/ONYX.app
+```
+
+(If it still refuses, right-click → Open.) Add `http://localhost:47321` to your Google OAuth client's *Authorized JavaScript origins* so sign-in works in the desktop app.
 
 ## Connect outside AI tools (MCP, free)
 Download `onyx-mcp.mjs` (Settings → Outside AI), point your MCP-capable AI app at it, and choose the same inbox folder in ONYX. See Settings → Outside AI for the config snippet.

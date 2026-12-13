@@ -60,7 +60,7 @@ export interface Settings {
   inboxSeen: string[]
 }
 
-export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number }
+export interface Vault { notes: Note[]; maps: MindMap[]; savedAt: number; deleted?: Record<string, number> }
 
 // ---- automations: recipes made only of actions ONYX already has
 export type Sched = { kind: 'manual' } | { kind: 'daily'; time: string } | { kind: 'weekly'; day: number; time: string }

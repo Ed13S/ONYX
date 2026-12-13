@@ -177,10 +177,11 @@ export default function App() {
     const prevActive = activeIdRef.current; victims.forEach(pushHistory)
     let keep = all.filter(n => !gone.has(n.id)), placeholder = ''
     if (!keep.length) { const t = Date.now(); placeholder = uid('n'); keep = [{ id: placeholder, title: 'Untitled', parentId: null, tags: [], createdAt: t, updatedAt: t, cards: [], blocks: [block('p', '')] } as Note] }
-    setVault(v => ({ ...v, notes: keep }))
+    const now = Date.now()
+    setVault(v => ({ ...v, notes: keep, deleted: { ...v.deleted, ...Object.fromEntries([...gone, ...(placeholder ? [] : [])].map(i => [i, now])) } }))
     if (gone.has(prevActive)) { setActive(keep[0].id); setView('note') }
     setSel(null)
-    notify(`Deleted ${victims.length} ${victims.length === 1 ? 'note' : 'notes'}.`, { label: 'Undo', run: () => { setVault(v => ({ ...v, notes: [...v.notes.filter(n => n.id !== placeholder), ...victims] })); setActive(prevActive) } })
+    notify(`Deleted ${victims.length} ${victims.length === 1 ? 'note' : 'notes'}.`, { label: 'Undo', run: () => { setVault(v => { const d = { ...v.deleted }; victims.forEach(x => delete d[x.id]); if (placeholder) d[placeholder] = Date.now() + 1; return { ...v, deleted: d, notes: [...v.notes.filter(n => n.id !== placeholder), ...victims.map(x => ({ ...x, updatedAt: Date.now() }))] } }); setActive(prevActive) } })
   }
   const deleteNote = (id: string) => deleteMany([id])
   const toggleSel = (id: string) => setSel(cur => {
@@ -203,7 +204,7 @@ export default function App() {
   }
   const deleteMap = (id: string) => {
     const m = vault.maps.find(x => x.id === id); if (!m || !confirm(`Delete the mind map “${m.title}”? Your notes stay.`)) return
-    setVault(v => ({ ...v, maps: v.maps.filter(x => x.id !== id), notes: v.notes.map(n => n.mapId === id ? { ...n, mapId: undefined } : n) }))
+    setVault(v => ({ ...v, deleted: { ...v.deleted, [id]: Date.now() }, maps: v.maps.filter(x => x.id !== id), notes: v.notes.map(n => n.mapId === id ? { ...n, mapId: undefined } : n) }))
     if (activeMapId === id) { setActiveMapId(null); setView('note') }
   }
   const rebuildMap = async () => {
@@ -413,7 +414,7 @@ export default function App() {
     const cid = ENV_CLIENT_ID || s.googleClientId; if (!cid) return setStatus('Setup needed')
     syncing.current = true; setStatus('Syncing')
     try {
-      if (!driveConnected()) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid, true, s.externalAI) }
+      if (!driveConnected()) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid, false, s.externalAI) }
       const r = await syncVault(vaultRef.current, s.driveFolder, s.conflict, lastSync.current, cid, s.externalAI, s.inboxSeen)
       lastSync.current = Date.now()
       if (r.changed) setVault(merge(vaultRef.current, r.vault, 'latest', 0).vault)
@@ -421,6 +422,12 @@ export default function App() {
       takeInbox(r.inbox)
       setStatus('Synced')
     } catch { setStatus(navigator.onLine ? 'Sync error' : 'Offline') } finally { syncing.current = false }
+  }, [])
+  // an expired Google token reconnects on your next click (browsers only allow the popup after a click)
+  const statusRef = useRef(status); statusRef.current = status
+  useEffect(() => {
+    const h = () => { if (statusRef.current === 'Reconnect' && settingsRef.current.syncMode === 'drive') runSync(true) }
+    addEventListener('pointerdown', h, true); return () => removeEventListener('pointerdown', h, true)
   }, [])
   useEffect(() => {
     if (settings.syncMode !== 'drive') { setStatus('Saved'); return }
