@@ -25,6 +25,8 @@ async function createWindow() {
     if (/^https?:/.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
+  // keep the header clear of the macOS red/yellow/green buttons, and let the empty header drag the window
+  if (process.platform === 'darwin') win.webContents.on('did-finish-load', () => win.webContents.insertCSS('header{padding-left:84px !important;-webkit-app-region:drag}header button,header input,header select,header a{-webkit-app-region:no-drag}'))
   win.loadURL(ok ? `http://localhost:${PORT}/` : 'https://ed13s.github.io/ONYX/')
 }
 
