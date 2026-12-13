@@ -214,3 +214,7 @@ button{touch-action:manipulation}
 .file video,.file img{max-width:100%;border-radius:10px}.file video{width:100%;max-height:70vh;background:#000}
 
 .auto-row{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0;display:grid;gap:6px}.auto-row small{color:var(--muted)}
+/* long commands must wrap, never stretch the dialog off-screen */
+.modal,.modal-scroll,.guide{min-width:0;max-width:100%}.modal-scroll{overflow-x:hidden}
+pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150px;max-width:100%;margin:8px 0;padding:10px;font-size:12px;background:var(--bg);border:1px solid var(--line);border-radius:8px;user-select:all}
+.copybox span{min-width:0;overflow-wrap:anywhere}
