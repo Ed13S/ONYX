@@ -7,7 +7,7 @@ export const block = (type: BlockType, text = '', extra: Partial<Block> = {}): B
 
 export const PROVIDER_PRESETS: Record<ProviderKind, { name: string; baseUrl: string; model: string; keyUrl: string; hint: string }> = {
   openrouter: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openrouter/free', keyUrl: 'https://openrouter.ai/keys', hint: 'Free models available' },
-  gemini: { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash', keyUrl: 'https://aistudio.google.com/apikey', hint: 'Free tier available' },
+  gemini: { name: 'Google Gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-3.5-flash', keyUrl: 'https://aistudio.google.com/apikey', hint: 'Free tier available' },
   openai: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', keyUrl: 'https://platform.openai.com/api-keys', hint: 'ChatGPT models' },
   anthropic: { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5', keyUrl: 'https://console.anthropic.com/settings/keys', hint: 'Claude models' },
   custom: { name: 'Custom (OpenAI-compatible)', baseUrl: 'http://localhost:11434/v1', model: '', keyUrl: '', hint: 'Ollama, LM Studio, Groq…' },
@@ -62,7 +62,7 @@ export function saveVault(v: Vault) {
   try { localStorage.setItem(K.vault, JSON.stringify(v)) } catch { /* quota */ }
 }
 export function loadSettings(): Settings {
-  try { const s = JSON.parse(localStorage.getItem(K.settings) || 'null'); if (s) return { ...defaultSettings(), ...s } } catch { /* ignore */ }
+  try { const s = JSON.parse(localStorage.getItem(K.settings) || 'null'); if (s) return JSON.parse(JSON.stringify({ ...defaultSettings(), ...s }).replace(/gemini-2\.5-flash/g, 'gemini-3.5-flash')) } catch { /* ignore */ }
   return defaultSettings()
 }
 export function saveSettings(s: Settings) { localStorage.setItem(K.settings, JSON.stringify(s)) }

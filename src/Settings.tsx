@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ArrowDown, ArrowUp, Check, ExternalLink, Loader2, Trash2 } from 'lucide-react'
-import { AutomationsPanel } from './Automations'
+import { AutomationsPanel } from './AutomationsUI'
 import type { Automation, Provider, ProviderKind, Settings, Usage } from './types'
 import { newProvider, PROVIDER_PRESETS } from './store'
 import { testProvider } from './ai'

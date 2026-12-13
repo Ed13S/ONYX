@@ -21,7 +21,7 @@ import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
 import { PACK_MARK, parsePack } from './pack'
 import { draftAutomation, isDue, runAutomation } from './automations'
-import { ApproveAutomation } from './Automations'
+import { ApproveAutomation } from './AutomationsUI'
 import type { Automation } from './types'
 import { ContextMenu, Modal, timeAgo, useLongPress, type MenuItem } from './ui'
 
