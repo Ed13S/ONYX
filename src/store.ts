@@ -138,7 +138,16 @@ export const firstHeading = (src: string) => (src.match(/^#{1,3}\s+(.+)$/m)?.[1]
 
 export function noteText(n: Note) { return blocksToText(n.blocks) }
 
+type MapNodeLite = MindMap['nodes'][number]
 export function seedMap(note: Note, notes: Note[]): MindMap {
+  // a note with sub-notes becomes a full tree: every nested note is a node linked to its page
+  const sub = (id: string) => notes.filter(n => n.parentId === id)
+  if (sub(note.id).length) {
+    const nodes: MapNodeLite[] = [{ id: 'root', label: note.title || 'Untitled', x: 0, y: 0, noteId: note.id }], edges: MindMap['edges'] = [], seen = new Set([note.id])
+    const walk = (n: Note, nid: string) => { for (const c of sub(n.id)) { if (seen.has(c.id) || nodes.length >= 80) continue; seen.add(c.id); const id = uid('n'); nodes.push({ id, label: c.title || 'Untitled', x: 0, y: 0, noteId: c.id }); edges.push({ id: uid('e'), from: nid, to: id, bx: 0, by: 0 }); walk(c, id) } }
+    walk(note, 'root')
+    return layoutMap({ id: uid('m'), title: note.title || 'Untitled map', nodes, edges, updatedAt: Date.now(), noteId: note.id })
+  }
   const heads = note.blocks.filter(b => b.type === 'h2' && b.text.trim()).map(b => b.text)
   const links = note.blocks.filter(b => b.type === 'link' && b.ref).map(b => notes.find(n => n.id === b.ref)).filter(Boolean) as Note[]
   const kids = notes.filter(n => n.parentId === note.id && !links.find(l => l.id === n.id))

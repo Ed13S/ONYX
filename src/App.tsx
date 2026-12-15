@@ -199,6 +199,12 @@ export default function App() {
 
   // ---- maps (first-class, many per vault)
   const addMap = (m: MindMap, goto = true) => { setVault(v => ({ ...v, maps: [...v.maps, m] })); if (goto) openMapId(m.id); return m }
+  const keepDraft = (id: string, withKids = false) => {
+    const ids = new Set([id]); if (withKids) { let g = true; while (g) { g = false; for (const n of vaultRef.current.notes) if (n.parentId && ids.has(n.parentId) && !ids.has(n.id)) { ids.add(n.id); g = true } } }
+    setVault(v => ({ ...v, notes: v.notes.map(n => ids.has(n.id) && n.aiDraft ? { ...n, aiDraft: false, tags: n.tags.filter(t => t !== 'ai-draft'), updatedAt: Date.now() } : n) }))
+    notify(ids.size > 1 ? 'Kept the note and its sub-notes.' : 'Kept as a final note.')
+  }
+  const keepAllDrafts = () => { const c = vaultRef.current.notes.filter(n => n.aiDraft).length; setVault(v => ({ ...v, notes: v.notes.map(n => n.aiDraft ? { ...n, aiDraft: false, tags: n.tags.filter(t => t !== 'ai-draft'), updatedAt: Date.now() } : n) })); notify(c ? `Kept ${c} draft${c > 1 ? 's' : ''}.` : 'No drafts to keep.') }
   const showMap = () => {
     const existing = note.mapId && vault.maps.find(m => m.id === note.mapId)
     if (existing) return openMapId(existing.id)
@@ -501,6 +507,7 @@ export default function App() {
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New folder', run: () => newFolder(null) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'App', label: 'Keep all AI drafts as final notes', run: keepAllDrafts },
     { group: 'App', label: 'Show notebook outline (folders, notes, dates)', run: () => setModal('outline') },
     { group: 'App', label: 'Export everything as a .onyx file', run: () => exportOnyx() },
     { group: 'App', label: 'Export this note and its sub-notes as a .onyx file', run: () => exportOnyx(note.id) },
@@ -562,6 +569,7 @@ export default function App() {
   ] : [
     { label: 'Open', icon: <FileText size={15} />, onClick: () => open(id) },
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
+    ...(vault.notes.find(n => n.id === id)?.aiDraft ? [{ label: 'Keep (no longer a draft)', icon: <CheckSquare size={15} />, onClick: () => keepDraft(id, true) }] : []),
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
     { label: 'Improve with AI', icon: <Sparkles size={15} />, onClick: () => improveNote(id) },
     { label: 'New folder inside', icon: <FolderPlus size={15} />, onClick: () => newFolder(id) },
@@ -633,6 +641,7 @@ export default function App() {
                 onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onGenIcon={what => genIcon(askAI, what)} onRegenerate={map!.noteId ? rebuildMap : undefined} />
             </>
             : <div className="scroll"><div className="page">
+              {note.aiDraft && <div className="draftbar"><Sparkles size={14} /><span>This note was written by an AI. Check it, then keep it.</span><button className="btn" onClick={() => keepDraft(note.id)}>Keep this note</button>{vault.notes.some(n => n.parentId === note.id && n.aiDraft) && <button className="btn" onClick={() => keepDraft(note.id, true)}>Keep it and its sub-notes</button>}</div>}
               <Editor key={note.id} note={note} notes={vault.notes} maps={vault.maps}
                 onChange={blocks => patchNote(note.id, () => ({ blocks }))}
                 onTitle={title => patchNote(note.id, () => ({ title }))}

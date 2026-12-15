@@ -221,3 +221,4 @@ pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150p
 .ol{max-height:60vh;overflow:auto;margin-top:8px}.ol-row{display:flex;align-items:center;gap:4px;padding:3px 6px;border-radius:6px}.ol-row:hover{background:var(--hover,rgba(127,127,127,.12))}
 .ol-name{flex:1;min-width:0;display:flex;align-items:center;gap:6px;background:none;border:0;color:inherit;text-align:left;cursor:pointer;padding:3px}.ol-name span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ol-tw,.ol-ex{background:none;border:0;color:inherit;cursor:pointer;opacity:.7;padding:2px}.ol-ex:hover{opacity:1}
+.draftbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2,rgba(127,127,127,.08));font-size:13px}.draftbar span{flex:1;min-width:160px}
