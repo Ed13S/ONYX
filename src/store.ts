@@ -162,3 +162,23 @@ export function seedMap(note: Note, notes: Note[]): MindMap {
   })
   return layoutMap({ id: uid('m'), title: note.title || 'Untitled map', nodes, edges, updatedAt: Date.now(), noteId: note.id })
 }
+
+/** A note with nested sub-notes becomes a main map; every branch that has its own sub-notes gets its own sub-map, linked from its node. */
+export function seedMapTree(note: Note, notes: Note[]): MindMap[] {
+  const out: MindMap[] = [], sub = (id: string) => notes.filter(n => n.parentId === id), seen = new Set<string>()
+  const build = (n: Note, parentMapId?: string): MindMap => {
+    seen.add(n.id)
+    const m: MindMap = { id: uid('m'), title: n.title || 'Untitled', nodes: [{ id: 'root', label: n.title || 'Untitled', x: 0, y: 0, noteId: n.id }], edges: [], updatedAt: Date.now(), noteId: n.id, ...(parentMapId ? { parentMapId } : {}) }
+    out.push(m)
+    for (const c of sub(n.id)) {
+      if (seen.has(c.id) || m.nodes.length >= 40) continue
+      const id = uid('n'), node: MindMap['nodes'][number] = { id, label: c.title || 'Untitled', x: 0, y: 0, noteId: c.id }
+      if (sub(c.id).length) node.mapId = build(c, m.id).id
+      m.nodes.push(node); m.edges.push({ id: uid('e'), from: 'root', to: id, bx: 0, by: 0 })
+    }
+    m.nodes = layoutMap(m).nodes
+    return m
+  }
+  build(note)
+  return out
+}

@@ -25,6 +25,7 @@ export function Outline({ notes, maps, onOpen, onExport, onClose }: { notes: Not
   const roots = kids.get(null) || []
   return <Modal title="Notebook outline" onClose={onClose} wide>
     <p className="muted small">{notes.length} notes · {roots.filter(n => n.folder).length} folders · {maps.length} mind maps. Click a note to open it. The arrow exports that note and everything inside it as a .onyx file.</p>
+    <div className="row" style={{ gap: 6, margin: '8px 0 0' }}><button className="btn" onClick={() => setShut(Object.fromEntries(notes.filter(n => notes.some(c => c.parentId === n.id)).map(n => [n.id, true])))}>Collapse all</button><button className="btn" onClick={() => setShut({})}>Expand all</button></div>
     <div className="ol">{roots.length ? roots.map(n => row(n, 0)) : <p className="muted">Nothing here yet.</p>}</div>
   </Modal>
 }

@@ -31,9 +31,9 @@ export interface Note {
   folder?: boolean       // a folder: just a container for other notes
 }
 
-export interface MapNode { id: string; label: string; icon?: string; x: number; y: number; noteId?: string; color?: string }
+export interface MapNode { id: string; label: string; icon?: string; x: number; y: number; noteId?: string; mapId?: string; color?: string }
 export interface MapEdge { id: string; from: string; to: string; bx: number; by: number; label?: string }
-export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number; noteId?: string; directed?: boolean }
+export interface MindMap { id: string; title: string; nodes: MapNode[]; edges: MapEdge[]; updatedAt: number; noteId?: string; directed?: boolean; parentMapId?: string }
 
 export type ProviderKind = 'openrouter' | 'openai' | 'gemini' | 'anthropic' | 'custom'
 export interface Provider { id: string; kind: ProviderKind; name: string; apiKey: string; baseUrl: string; model: string; enabled: boolean }

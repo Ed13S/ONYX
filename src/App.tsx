@@ -20,6 +20,7 @@ import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
 import { Outline } from './Outline'
+import { seedMapTree } from './store'
 import { buildOnyx, downloadOnyx, materialize, parseOnyx } from './share'
 import { ackRelay, pullRelay } from './relay'
 import { PACK_MARK, parsePack } from './pack'
@@ -199,6 +200,7 @@ export default function App() {
 
   // ---- maps (first-class, many per vault)
   const addMap = (m: MindMap, goto = true) => { setVault(v => ({ ...v, maps: [...v.maps, m] })); if (goto) openMapId(m.id); return m }
+  const setAllCollapsed = (shut: boolean) => setCollapsed(shut ? Object.fromEntries(vaultRef.current.notes.filter(n => vaultRef.current.notes.some(c => c.parentId === n.id)).map(n => [n.id, true])) : {})
   const keepDraft = (id: string, withKids = false) => {
     const ids = new Set([id]); if (withKids) { let g = true; while (g) { g = false; for (const n of vaultRef.current.notes) if (n.parentId && ids.has(n.parentId) && !ids.has(n.id)) { ids.add(n.id); g = true } } }
     setVault(v => ({ ...v, notes: v.notes.map(n => ids.has(n.id) && n.aiDraft ? { ...n, aiDraft: false, tags: n.tags.filter(t => t !== 'ai-draft'), updatedAt: Date.now() } : n) }))
@@ -208,8 +210,10 @@ export default function App() {
   const showMap = () => {
     const existing = note.mapId && vault.maps.find(m => m.id === note.mapId)
     if (existing) return openMapId(existing.id)
-    const m = seedMap(note, vault.notes)
-    setVault(v => ({ ...v, maps: [...v.maps, m], notes: v.notes.map(n => n.id === note.id ? { ...n, mapId: m.id } : n) })); openMapId(m.id)
+    const deep = vault.notes.some(c => c.parentId === note.id && vault.notes.some(g => g.parentId === c.id))
+    const list = deep ? seedMapTree(note, vault.notes) : [seedMap(note, vault.notes)], m = list[0]
+    setVault(v => ({ ...v, maps: [...v.maps, ...list], notes: v.notes.map(n => n.id === note.id ? { ...n, mapId: m.id } : n) })); openMapId(m.id)
+    if (list.length > 1) notify(`Made a main map and ${list.length - 1} sub-map${list.length > 2 ? 's' : ''}. Click a node to open its map.`)
   }
   const deleteMap = (id: string) => {
     const m = vault.maps.find(x => x.id === id); if (!m || !confirm(`Delete the mind map “${m.title}”? Your notes stay.`)) return
@@ -507,6 +511,8 @@ export default function App() {
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New folder', run: () => newFolder(null) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'View', label: 'Collapse all notes in the sidebar', run: () => setAllCollapsed(true) },
+    { group: 'View', label: 'Expand all notes in the sidebar', run: () => setAllCollapsed(false) },
     { group: 'App', label: 'Keep all AI drafts as final notes', run: keepAllDrafts },
     { group: 'App', label: 'Show notebook outline (folders, notes, dates)', run: () => setModal('outline') },
     { group: 'App', label: 'Export everything as a .onyx file', run: () => exportOnyx() },
@@ -608,7 +614,7 @@ export default function App() {
         {compact && (sidebar || drawer) && <div className="backdrop" onClick={() => { setSidebar(false); setDrawer(false) }} />}
         {sidebar && (
           <aside className="sidebar">
-            <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div>
+            <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div><div className="row" style={{ gap: 4, marginTop: 6 }}><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(true)}>Collapse all</button><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(false)}>Expand all</button></div>
               <button className={'icon ' + (sel ? 'on' : '')} title="Select notes" onClick={() => setSel(x => x ? null : [])}><CheckSquare size={16} /></button>
               <button className="icon" title="New note" onClick={() => newNote(null)}><Plus size={17} /></button></div>
             {sel && <div className="selbar"><b>{sel.length} selected</b>
@@ -637,7 +643,7 @@ export default function App() {
             ? <>
               <div className="map-head"><input className="map-title" value={map!.title} onChange={e => patchMap({ ...map!, title: e.target.value, updatedAt: Date.now() })} placeholder="Map name" />
                 {map!.noteId && vault.notes.some(n => n.id === map!.noteId) && <button className="btn" onClick={() => open(map!.noteId!)}><FileText size={14} /> Open note</button>}</div>
-              <MapCanvas key={map!.id} map={map!} notes={vault.notes} ownerId={map!.noteId} aiOn={aiReady(settings)} onChange={patchMap} onOpenNote={open}
+              <MapCanvas key={map!.id} map={map!} notes={vault.notes} ownerId={map!.noteId} aiOn={aiReady(settings)} onChange={patchMap} onOpenNote={open} onOpenMap={openMapId} parentMap={map!.parentMapId ? (() => { const pm = vault.maps.find(x => x.id === map!.parentMapId); return pm ? { id: pm.id, title: pm.title } : undefined })() : undefined} onSubmap={(label, noteId) => { const sm: MindMap = { id: uid('m'), title: label, nodes: [{ id: 'root', label, x: 0, y: 0, ...(noteId ? { noteId } : {}) }], edges: [], updatedAt: Date.now(), parentMapId: map!.id, ...(noteId ? { noteId } : {}) }; setVault(v => ({ ...v, maps: [...v.maps, sm] })); return sm.id }}
                 onCreateNote={(t, parent) => createNote(t, 'child', parent)} onExpand={expandNode} onGenIcon={what => genIcon(askAI, what)} onRegenerate={map!.noteId ? rebuildMap : undefined} />
             </>
             : <div className="scroll"><div className="page">

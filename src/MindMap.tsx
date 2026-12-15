@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkles, Trash2, GitBranchPlus, CornerDownRight, Loader2, MoveRight } from 'lucide-react'
+import { FileText, Link2, LayoutDashboard, Maximize, Minus, Pencil, Plus, Sparkles, Trash2, GitBranchPlus, CornerDownRight, Loader2, MoveRight, Network, ArrowUpToLine } from 'lucide-react'
 import type { MapEdge, MapNode, MindMap, Note } from './types'
 import { uid } from './store'
 import { ContextMenu, NotePicker } from './ui'
@@ -15,13 +15,16 @@ interface Props {
   map: MindMap; notes: Note[]; ownerId?: string; aiOn: boolean
   onChange: (m: MindMap) => void
   onOpenNote: (id: string) => void
+  onOpenMap?: (id: string) => void
+  onSubmap?: (nodeLabel: string, noteId?: string) => string
+  parentMap?: { id: string; title: string }
   onCreateNote: (title: string, parentNoteId: string) => Promise<Note>
   onExpand: (label: string, context: string) => Promise<string[]>
   onRegenerate?: () => Promise<void>
   onGenIcon?: (what: string) => Promise<string>
 }
 
-export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onCreateNote, onExpand, onRegenerate, onGenIcon }: Props) {
+export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onOpenMap, onSubmap, parentMap, onCreateNote, onExpand, onRegenerate, onGenIcon }: Props) {
   const svg = useRef<SVGSVGElement>(null)
   const [view, setView] = useState({ x: 0, y: 0, k: 1 })
   const [sel, setSel] = useState<{ t: 'n' | 'e'; id: string } | null>(null)
@@ -109,7 +112,7 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
   }
   const up = () => {
     const d = drag.current; drag.current = null
-    if (d && d.kind === 'node' && !d.moved && !pinch.current) { const n = mapRef.current.nodes.find(x => x.id === d.id); if (n?.noteId && confirm(`Open the page “${n.label}”?`)) onOpenNote(n.noteId) }
+    if (d && d.kind === 'node' && !d.moved && !pinch.current) { const n = mapRef.current.nodes.find(x => x.id === d.id); if (n?.mapId && onOpenMap) { if (confirm(`Open the mind map “${n.label}”?`)) onOpenMap(n.mapId) } else if (n?.noteId && confirm(`Open the page “${n.label}”?`)) onOpenNote(n.noteId) }
   }
 
   const addNode = (label: string, x: number, y: number, parent?: string, noteId?: string): MapNode => {
@@ -146,6 +149,13 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
       cur = inc.from
     }
     return ownerId || ''
+  }
+  const openSub = () => {
+    if (!selNode || !onSubmap) return
+    if (selNode.mapId && onOpenMap) return onOpenMap(selNode.mapId)
+    const id = onSubmap(selNode.label, selNode.noteId)
+    onChange({ ...mapRef.current, nodes: mapRef.current.nodes.map(x => x.id === selNode.id ? { ...x, mapId: id } : x), updatedAt: Date.now() })
+    onOpenMap?.(id)
   }
   const openPage = async () => {
     if (!selNode) return
@@ -197,6 +207,8 @@ export function MapCanvas({ map, notes, ownerId, aiOn, onChange, onOpenNote, onC
           <button onClick={addChild} disabled={!selNode} title="Tab"><GitBranchPlus size={15} /> Branch</button>
           <button onClick={addSibling} disabled={!selNode || selNode.id === rootId} title="Enter"><CornerDownRight size={15} /> Sibling</button>
           <button onClick={() => selNode && setEdit(selNode.id)} disabled={!selNode} title="F2 / double-click"><Pencil size={15} /> Rename</button>
+          {onSubmap && <button onClick={openSub} disabled={!selNode} title='A mind map inside this node'><Network size={15} /> {selNode?.mapId ? 'Open sub-map' : 'Make sub-map'}</button>}
+          {parentMap && onOpenMap && <button onClick={() => onOpenMap(parentMap.id)} title={parentMap.title}><ArrowUpToLine size={15} /> Up to “{parentMap.title.slice(0, 18)}”</button>}
           <button onClick={openPage} disabled={!selNode}><FileText size={15} /> {selNode?.noteId ? 'Open page' : 'Create page'}</button>
           <button onClick={() => setPicker(!picker)} disabled={!selNode}><Link2 size={15} /> Link note</button>
           <button onClick={() => setIconPick(!iconPick)} disabled={!selNode}><Ico name="diode" size={15} /> Icon</button>
