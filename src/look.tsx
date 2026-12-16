@@ -8,10 +8,10 @@ export const sortKey = (n: Note) => n.order ?? 1e13 + n.createdAt
 export const bySort = (a: Note, b: Note) => sortKey(a) - sortKey(b)
 
 /** A note's icon: its own (drawn or emoji), else folder / page. Tinted with its colour. */
-export function NoteIcon({ n, size = 14 }: { n: Note; size?: number }) {
-  const style = n.color ? { color: n.color } : undefined
-  if (n.icon && isGlyph(n.icon)) return <span style={{ fontSize: size, lineHeight: 1, width: size, textAlign: 'center' }}>{n.icon}</span>
-  if (n.icon && iconMarkup(n.icon)) return <span style={style} className="ni"><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: iconMarkup(n.icon)! }} /></span>
+export function NoteIcon({ n, size = 14, icon }: { n: Note; size?: number; icon?: string }) {
+  const style = n.color ? { color: n.color } : undefined, ic = n.icon || icon
+  if (ic && isGlyph(ic)) return <span style={{ fontSize: size, lineHeight: 1, width: size, textAlign: 'center' }}>{ic}</span>
+  if (ic && iconMarkup(ic)) return <span style={style} className="ni"><svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: iconMarkup(ic)! }} /></span>
   return <span style={style} className="ni">{n.folder ? <Folder size={size} /> : <FileText size={size} />}</span>
 }
 

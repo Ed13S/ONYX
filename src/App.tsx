@@ -563,6 +563,7 @@ export default function App() {
 
   // ---- sidebar tree
   const children = (pid: string | null) => vault.notes.filter(n => (n.parentId ?? null) === pid && (pid !== null || !n.parentId || !vault.notes.some(x => x.id === n.parentId))).sort(bySort)
+  const mapIcon = (n: Note) => { const m = vault.maps.find(x => x.id === n.mapId) || vault.maps.find(x => x.noteId === n.id); const r = m && (m.nodes.find(x => x.id === 'root') || m.nodes[0]); return r?.icon }
   const TreeRow = ({ n, depth }: { n: Note; depth: number }) => {
     const kids = vault.notes.filter(x => x.parentId === n.id).sort(bySort), shut = collapsed[n.id]
     const lp = useLongPress((x, y) => setCtx({ x, y, kind: 'note', id: n.id }))
@@ -576,7 +577,7 @@ export default function App() {
         onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         {sel && <input type="checkbox" className="selbox" checked={sel.includes(n.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSel(n.id)} />}
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
-        <NoteIcon n={n} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
+        <NoteIcon n={n} icon={mapIcon(n)} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
         <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
       </div>
       {!shut && kids.map(k => <TreeRow key={k.id} n={k} depth={depth + 1} />)}
@@ -636,12 +637,14 @@ export default function App() {
         {compact && (sidebar || drawer) && <div className="backdrop" onClick={() => { setSidebar(false); setDrawer(false) }} />}
         {sidebar && (
           <aside className="sidebar" style={{ width: innerWidth >= 900 ? sideW : undefined }}>
-            <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div><div className="row" style={{ gap: 4, marginTop: 6 }}><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(true)}>Collapse all</button><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(false)}>Expand all</button></div>
+            <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div>
               <button className={'icon ' + (gallery ? 'on' : '')} title="Gallery view" onClick={() => setGallery(g => g ? null : { parent: null })}><LayoutGrid size={16} /></button>
               <button className={'icon ' + (sel ? 'on' : '')} title="Select notes" onClick={() => setSel(x => x ? null : [])}><CheckSquare size={16} /></button>
               <button className="icon" title="New note" onClick={() => newNote(null)}><Plus size={17} /></button></div>
+            <div className="side-fold"><button onClick={() => setAllCollapsed(true)}>Collapse all</button><button onClick={() => setAllCollapsed(false)}>Expand all</button></div>
             {sel && <div className="selbar"><b>{sel.length} selected</b>
               <button onClick={() => setSel(sel.length === vault.notes.length ? [] : vault.notes.map(n => n.id))}>{sel.length === vault.notes.length ? 'Select none' : 'Select all'}</button>
+              <button disabled={!sel.length} onClick={() => { sel.forEach(id => duplicate(id)); setSel(null) }}><Copy size={13} /> Copy</button>
               <button className="danger" disabled={!sel.length} onClick={() => deleteMany(sel)}><Trash2 size={13} /> Delete</button>
               <button onClick={() => setSel(null)}>Cancel</button></div>}
             <div className="tree" onDragOver={e => e.preventDefault()} onDrop={() => { const d = dragRef.current; dragRef.current = null; if (d) reparent(d, null) }}>
