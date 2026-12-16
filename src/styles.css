@@ -235,3 +235,5 @@ pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150p
 .chips.row{flex-direction:row;flex-wrap:wrap;margin:0;padding:6px 10px}.chips.row button{white-space:normal;max-width:100%}
 .sim-head{flex-wrap:wrap}.sim-head b{min-width:90px}.sim,.sim-frame{max-width:100%}
 .search{min-width:130px}
+.blk.picked{background:color-mix(in srgb,var(--accent,#6aa9ff) 20%,transparent);border-radius:8px}
+.pickbar{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:60;box-shadow:0 8px 30px rgba(0,0,0,.4);display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}.pickbar b{flex:1;font-size:13px}

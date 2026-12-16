@@ -1,4 +1,5 @@
 import { Sim } from './Sim'
+import { blocksToText } from './store'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlignLeft, ArrowDown, ArrowUp, CheckSquare, ChevronRight, Copy, FileUp, GripVertical, Heading1, Heading2, Heading3, Link2, List, MessageSquareQuote,
@@ -50,9 +51,47 @@ const PH: Partial<Record<BlockType, string>> = { h1: 'Heading', h2: 'Subheading'
 
 interface Slash { id: string; q: string; sel: number; x: number; y: number }
 
+/** Pick whole blocks by dragging across them (a browser can't select text across separate editable blocks). */
+function useBlockPick(blocks: Block[], onDelete: (ids: string[]) => void) {
+  const [range, setRange] = useState<[number, number] | null>(null)
+  const bl = useRef(blocks); bl.current = blocks
+  const rg = useRef(range); rg.current = range
+  const del = useRef(onDelete); del.current = onDelete
+  useEffect(() => {
+    let start = -1, active = false
+    const idx = (t: EventTarget | null) => { const id = (t as HTMLElement | null)?.closest?.('[data-block]')?.getAttribute('data-block'); return id ? bl.current.findIndex(b => b.id === id) : -1 }
+    const down = (e: MouseEvent) => { if (e.button !== 0) return; const i = idx(e.target); if (i < 0 && !(e.target as HTMLElement)?.closest?.('.blk-ctl')) setRange(null); start = i; active = false }
+    const move = (e: MouseEvent) => {
+      if (start < 0 || e.buttons !== 1) return
+      const i = idx(document.elementFromPoint(e.clientX, e.clientY)); if (i < 0) return
+      if (i !== start || active) { active = true; getSelection()?.removeAllRanges(); (document.activeElement as HTMLElement | null)?.blur?.(); setRange([Math.min(start, i), Math.max(start, i)]) }
+    }
+    const up = () => { start = -1 }
+    const copy = (e: ClipboardEvent) => { const r = rg.current; if (!r) return; e.preventDefault(); e.clipboardData?.setData('text/plain', blocksToText(bl.current.slice(r[0], r[1] + 1))) }
+    const key = (e: KeyboardEvent) => {
+      const r = rg.current; if (!r) return
+      if (e.key === 'Escape') setRange(null)
+      else if ((e.key === 'Backspace' || e.key === 'Delete') && !(e.target as HTMLElement)?.closest?.('input,textarea,[contenteditable]')) { e.preventDefault(); del.current(bl.current.slice(r[0], r[1] + 1).map(b => b.id)); setRange(null) }
+      else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'x') { e.preventDefault(); navigator.clipboard?.writeText(blocksToText(bl.current.slice(r[0], r[1] + 1))); del.current(bl.current.slice(r[0], r[1] + 1).map(b => b.id)); setRange(null) }
+    }
+    const sel = (e: KeyboardEvent) => { // Cmd/Ctrl+A twice: second press picks every block
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a' && (e.target as HTMLElement)?.closest?.('[data-bid]') && !(e.target as HTMLElement).closest?.('.doc-title')) {
+        const t = e.target as HTMLElement, s = getSelection(); if (s && !s.isCollapsed && s.toString().trim() === (t.innerText || '').trim()) { e.preventDefault(); setRange([0, bl.current.length - 1]); (document.activeElement as HTMLElement | null)?.blur?.() }
+      }
+    }
+    document.addEventListener('mousedown', down, true); document.addEventListener('mousemove', move); document.addEventListener('mouseup', up)
+    document.addEventListener('copy', copy); document.addEventListener('keydown', key); document.addEventListener('keydown', sel, true)
+    return () => { document.removeEventListener('mousedown', down, true); document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); document.removeEventListener('copy', copy); document.removeEventListener('keydown', key); document.removeEventListener('keydown', sel, true) }
+  }, [])
+  const picked = new Set(range ? blocks.slice(range[0], range[1] + 1).map(b => b.id) : [])
+  return { picked, count: picked.size, clear: () => setRange(null) }
+}
+
 export function Editor(p: Props) {
   const { note, notes } = p
   const blocks = note.blocks
+  const pick = useBlockPick(blocks, ids => { const rest = blocks.filter(b => !ids.includes(b.id)); p.onChange(rest.length ? rest : [{ ...blocks[0], text: '', type: 'p' }]) })
+  const picked = pick.picked
   const [focus, setFocus] = useState<{ id: string; pos: number | 'end' } | null>(null)
   const [slash, setSlashState] = useState<Slash | null>(null)
   const slashRef = useRef<Slash | null>(null)
@@ -232,8 +271,9 @@ export function Editor(p: Props) {
       <input className="doc-title" placeholder="Untitled" value={note.title}
         onChange={e => p.onTitle(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); setFocus({ id: blocks[0].id, pos: 0 }) } }} />
 
+      {pick.count > 1 && <div className="pickbar"><b>{pick.count} blocks selected</b><button className="btn" onClick={() => { const r = blocks.filter(b => picked.has(b.id)); navigator.clipboard?.writeText(blocksToText(r)) }}>Copy</button><button className="btn" onClick={pick.clear}>Done</button></div>}
       {blocks.map(b => (
-        <Shell key={b.id} b={b} onAdd={(x, y) => setAdder({ id: b.id, x, y })} onMenu={(x, y) => setCtx({ x, y, id: b.id })}>
+        <Shell key={b.id} b={b} picked={picked.has(b.id)} onAdd={(x, y) => setAdder({ id: b.id, x, y })} onMenu={(x, y) => setCtx({ x, y, id: b.id })}>
           {TEXTY.includes(b.type) && (
             <div className="row">
               {b.type === 'bullet' && <span className="dot">•</span>}
@@ -306,10 +346,10 @@ export function Editor(p: Props) {
   )
 }
 
-function Shell({ b, children, onAdd, onMenu }: { b: Block; children: ReactNode; onAdd: (x: number, y: number) => void; onMenu: (x: number, y: number) => void }) {
+function Shell({ b, picked, children, onAdd, onMenu }: { b: Block; picked?: boolean; children: ReactNode; onAdd: (x: number, y: number) => void; onMenu: (x: number, y: number) => void }) {
   const lp = useLongPress(onMenu)
   return (
-    <div className={'blk blk-' + b.type} onContextMenu={e => { e.preventDefault(); onMenu(e.clientX, e.clientY) }} {...lp}>
+    <div data-block={b.id} className={'blk blk-' + b.type + (picked ? ' picked' : '')} onContextMenu={e => { e.preventDefault(); onMenu(e.clientX, e.clientY) }} {...lp}>
       <div className="gutter">
         <button title="Add block below" onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onAdd(r.left, r.bottom + 4) }}><Plus size={15} /></button>
         <button title="Block options" onClick={e => onMenu(e.clientX, e.clientY)}><GripVertical size={15} /></button>
