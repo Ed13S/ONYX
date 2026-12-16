@@ -28,6 +28,9 @@ export interface Note {
   cards: Card[]
   mapId?: string
   aiDraft?: boolean
+  icon?: string          // 'lib:name' or an emoji
+  color?: string
+  order?: number         // position among its siblings
   folder?: boolean       // a folder: just a container for other notes
 }
 

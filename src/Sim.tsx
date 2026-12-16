@@ -12,6 +12,13 @@ export function Sim({ html, data, onData, onRemove, onTweak, compact }: { html: 
     addEventListener('message', h); return () => removeEventListener('message', h)
   })
   const [full, setFull] = useState(false), [code, setCode] = useState(false), [tweak, setTweak] = useState(false), [q, setQ] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [run, setRun] = useState(0)
+  const [fh, setFh] = useState(() => { try { return Math.min(1400, Math.max(200, Number(localStorage.getItem('onyx.simH')) || 0)) || 0 } catch { return 0 } })
+  const grow = (e: React.PointerEvent, base: number) => {
+    e.preventDefault(); const y0 = e.clientY; let h = base
+    const mv = (ev: PointerEvent) => { h = Math.min(1400, Math.max(200, base + ev.clientY - y0)); setFh(h) }
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); try { localStorage.setItem('onyx.simH', String(h)) } catch { /* ignore */ } }
+    addEventListener('pointermove', mv); addEventListener('pointerup', up)
+  }
   const frame = (h: string | number) => <iframe ref={ref} key={run} title={simTitle(html)} sandbox="allow-scripts" srcDoc={simDoc(html, initial.current)} style={{ height: h }} loading="lazy" />
   return (
     <div className={'sim ' + (compact ? 'compact' : '')}>
@@ -24,7 +31,8 @@ export function Sim({ html, data, onData, onRemove, onTweak, compact }: { html: 
       {tweak && onTweak && <form className="sim-tweak" onSubmit={async e => { e.preventDefault(); if (!q.trim() || busy) return; setBusy(true); setErr(''); try { await onTweak(q.trim()); setQ(''); setTweak(false) } catch (er) { setErr((er as Error).message) } setBusy(false) }}>
         <input autoFocus value={q} placeholder="e.g. add a slider for resistance, slow it down, show a graph" onChange={e => setQ(e.target.value)} />
         <button className="primary" disabled={busy || !q.trim()}>{busy ? <Loader2 size={14} className="spin" /> : 'Apply'}</button>{err && <small className="bad">{err}</small>}</form>}
-      <div className="sim-frame">{frame(compact ? 300 : 400)}</div>
+      <div className="sim-frame" style={{ height: fh || (compact ? 300 : 400) }}>{frame('100%')}</div>
+      <div className="sim-grip" title="Drag to make this taller or shorter (double-click to reset)" onDoubleClick={() => { setFh(0); try { localStorage.removeItem('onyx.simH') } catch { /* ignore */ } }} onPointerDown={e => grow(e, fh || (compact ? 300 : 400))}><span /></div>
       {code && <pre className="sim-code"><code>{html}</code></pre>}
       {full && <Modal title={simTitle(html)} onClose={() => setFull(false)} wide>{frame('72vh')}</Modal>}
     </div>

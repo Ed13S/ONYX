@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, Folder, FolderInput, FolderPlus, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
+  ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, Palette as PaletteIcon, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
   Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, CheckSquare, Contrast, Sparkles,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
@@ -20,6 +20,8 @@ import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
 import { Outline } from './Outline'
+import { Gallery } from './Gallery'
+import { NoteIcon, StyleDialog, bySort } from './look'
 import { seedMapTree } from './store'
 import { buildOnyx, downloadOnyx, materialize, parseOnyx } from './share'
 import { ackRelay, pullRelay } from './relay'
@@ -54,7 +56,7 @@ export default function App() {
   const [vault, setVault] = useState<Vault>(loadVault)
   const [settings, setSettings] = useState<Settings>(loadSettings)
   const [activeId, setActive] = useState(() => vault.notes[0].id)
-  const [moveId, setMoveId] = useState<string | null>(null), [overId, setOverId] = useState<string | null>(null)
+  const [moveId, setMoveId] = useState<string | null>(null), [overId] = useState<string | null>(null)
   const [activeMapId, setActiveMapId] = useState<string | null>(null)
   const [view, setView] = useState<'note' | 'map'>('note')
   const narrow = useMedia('(max-width: 720px)'), compact = useMedia('(max-width: 900px)')
@@ -70,7 +72,9 @@ export default function App() {
   const [ctx, setCtx] = useState<{ x: number; y: number; kind: 'note' | 'map' | 'more'; id: string } | null>(null)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const [query, setQuery] = useState('')
-  const [dragId, setDragId] = useState<string | null>(null)
+  const dragRef = useRef<string | null>(null), posRef = useRef<'before' | 'in' | 'after'>('in')
+  const [gallery, setGallery] = useState<null | { parent: string | null }>(null), [styleId, setStyleId] = useState<string | null>(null)
+  const [sideW, setSideW] = useState(() => { try { return Math.min(560, Math.max(200, Number(localStorage.getItem('onyx.sideW')) || 264)) } catch { return 264 } })
   const importRef = useRef<HTMLInputElement>(null)
 
   const vaultRef = useRef(vault); vaultRef.current = vault
@@ -137,8 +141,8 @@ export default function App() {
     if (settings.usageWarn > 0 && settings.usagePeriod.requests === settings.usageWarn) notify(`You’ve reached ${settings.usageWarn} AI requests this period.`, { label: 'Usage', run: () => setModal('settings') })
   }, [settings.usagePeriod.requests])
 
-  const open = (id: string) => { if (!vaultRef.current.notes.some(n => n.id === id)) return; setActive(id); setView('note'); if (innerWidth < 900) setSidebar(false) }
-  const openMapId = (id: string) => { setActiveMapId(id); setView('map'); if (innerWidth < 900) setSidebar(false) }
+  const open = (id: string) => { if (!vaultRef.current.notes.some(n => n.id === id)) return; setGallery(null); setActive(id); setView('note'); if (innerWidth < 900) setSidebar(false) }
+  const openMapId = (id: string) => { setGallery(null); setActiveMapId(id); setView('map'); if (innerWidth < 900) setSidebar(false) }
 
   const suggestParent = async (title: string, hint: string): Promise<string | null> => {
     const ns = vaultRef.current.notes
@@ -193,6 +197,16 @@ export default function App() {
     return on ? [...new Set([...c, ...group])] : c.filter(x => !group.has(x))
   })
   const duplicate = (id: string) => { const n = vault.notes.find(x => x.id === id)!; const c: Note = { ...n, id: uid('n'), title: n.title + ' copy', blocks: n.blocks.map(b => ({ ...b, id: uid('b') })), mapId: undefined, createdAt: Date.now(), updatedAt: Date.now() }; setVault(v => ({ ...v, notes: [...v.notes, c] })); open(c.id) }
+  /** Drop `id` before/after `target` (same parent as target) and renumber that sibling list. */
+  const placeNear = (id: string, targetId: string, pos: 'before' | 'after') => {
+    const all = vaultRef.current.notes, t = all.find(n => n.id === targetId); if (!t || id === targetId) return
+    let p = t.parentId ?? null; while (p) { if (p === id) return; p = all.find(n => n.id === p)?.parentId ?? null }
+    const parent = t.parentId ?? null
+    const sibs = all.filter(n => (n.parentId ?? null) === parent && n.id !== id).sort(bySort), at = sibs.findIndex(n => n.id === targetId) + (pos === 'after' ? 1 : 0)
+    const dragged = all.find(n => n.id === id)!; sibs.splice(at, 0, dragged)
+    const order = new Map(sibs.map((n, i) => [n.id, i * 10]))
+    setVault(v => ({ ...v, notes: v.notes.map(n => order.has(n.id) ? { ...n, order: order.get(n.id), parentId: n.id === id ? parent : n.parentId, updatedAt: n.id === id ? Date.now() : n.updatedAt } : n) }))
+  }
   const reparent = (id: string, parent: string | null) => {
     let p = parent; while (p) { if (p === id) return; p = vault.notes.find(n => n.id === p)?.parentId ?? null }
     patchNote(id, () => ({ parentId: parent }))
@@ -511,6 +525,8 @@ export default function App() {
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
     { group: 'Create', label: 'New folder', run: () => newFolder(null) },
     { group: 'Create', label: 'New mind map', run: () => setModal('newmap') },
+    { group: 'View', label: 'Show gallery of notes', run: () => setGallery({ parent: null }) },
+    { group: 'Create', label: 'Set icon and colour for this note', run: () => setStyleId(note.id) },
     { group: 'View', label: 'Collapse all notes in the sidebar', run: () => setAllCollapsed(true) },
     { group: 'View', label: 'Expand all notes in the sidebar', run: () => setAllCollapsed(false) },
     { group: 'App', label: 'Keep all AI drafts as final notes', run: keepAllDrafts },
@@ -545,17 +561,21 @@ export default function App() {
   ], [note.id, vault])
 
   // ---- sidebar tree
-  const children = (pid: string | null) => vault.notes.filter(n => (n.parentId ?? null) === pid && (pid !== null || !n.parentId || !vault.notes.some(x => x.id === n.parentId)))
+  const children = (pid: string | null) => vault.notes.filter(n => (n.parentId ?? null) === pid && (pid !== null || !n.parentId || !vault.notes.some(x => x.id === n.parentId))).sort(bySort)
   const TreeRow = ({ n, depth }: { n: Note; depth: number }) => {
-    const kids = vault.notes.filter(x => x.parentId === n.id), shut = collapsed[n.id]
+    const kids = vault.notes.filter(x => x.parentId === n.id).sort(bySort), shut = collapsed[n.id]
     const lp = useLongPress((x, y) => setCtx({ x, y, kind: 'note', id: n.id }))
     return <>
-      <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel ' : '') + (overId === n.id ? 'over' : '')} style={{ paddingLeft: 8 + depth * 14 }} draggable {...lp}
-        onDragStart={() => setDragId(n.id)} onDragOver={e => { e.preventDefault(); if (dragId && dragId !== n.id) setOverId(n.id) }} onDragLeave={() => setOverId(null)} onDrop={e => { e.preventDefault(); e.stopPropagation(); if (dragId && dragId !== n.id) reparent(dragId, n.id); setDragId(null); setOverId(null) }}
+      <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel ' : '') + ''} style={{ paddingLeft: 8 + depth * 14, ...(n.color ? { boxShadow: `inset 3px 0 0 ${n.color}` } : {}) }} draggable {...lp}
+        onDragStart={e => { dragRef.current = n.id; e.dataTransfer.setData('text/plain', n.id); e.dataTransfer.effectAllowed = 'move' }}
+        onDragOver={e => { e.preventDefault(); const d = dragRef.current; if (d && d !== n.id) { const el = e.currentTarget, r = el.getBoundingClientRect(), f = (e.clientY - r.top) / r.height; posRef.current = f < 0.28 ? 'before' : f > 0.72 ? 'after' : 'in'; el.classList.remove('over', 'over-before', 'over-after'); el.classList.add(posRef.current === 'in' ? 'over' : 'over-' + posRef.current) } }}
+        onDragLeave={e => e.currentTarget.classList.remove('over', 'over-before', 'over-after')}
+        onDragEnd={() => { dragRef.current = null; document.querySelectorAll('.over,.over-before,.over-after').forEach(x => x.classList.remove('over', 'over-before', 'over-after')) }}
+        onDrop={e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('over', 'over-before', 'over-after'); const d = dragRef.current; dragRef.current = null; if (d && d !== n.id) { if (posRef.current === 'in') reparent(d, n.id); else placeNear(d, n.id, posRef.current) } }}
         onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         {sel && <input type="checkbox" className="selbox" checked={sel.includes(n.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSel(n.id)} />}
         <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
-        {n.folder ? <Folder size={14} /> : <FileText size={14} />}<span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
+        <NoteIcon n={n} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
         <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
       </div>
       {!shut && kids.map(k => <TreeRow key={k.id} n={k} depth={depth + 1} />)}
@@ -576,6 +596,7 @@ export default function App() {
     { label: 'Open', icon: <FileText size={15} />, onClick: () => open(id) },
     { label: 'New note inside', icon: <FilePlus2 size={15} />, onClick: () => newNote(id) },
     ...(vault.notes.find(n => n.id === id)?.aiDraft ? [{ label: 'Keep (no longer a draft)', icon: <CheckSquare size={15} />, onClick: () => keepDraft(id, true) }] : []),
+    { label: 'Icon and colour…', icon: <PaletteIcon size={15} />, onClick: () => setStyleId(id) },
     { label: 'Rename', icon: <Pencil size={15} />, onClick: () => { open(id); setTimeout(() => document.querySelector<HTMLInputElement>('.doc-title')?.select(), 60) } },
     { label: 'Improve with AI', icon: <Sparkles size={15} />, onClick: () => improveNote(id) },
     { label: 'New folder inside', icon: <FolderPlus size={15} />, onClick: () => newFolder(id) },
@@ -613,15 +634,16 @@ export default function App() {
       <div className="body">
         {compact && (sidebar || drawer) && <div className="backdrop" onClick={() => { setSidebar(false); setDrawer(false) }} />}
         {sidebar && (
-          <aside className="sidebar">
+          <aside className="sidebar" style={{ width: innerWidth >= 900 ? sideW : undefined }}>
             <div className="side-top"><div className="search"><Search size={13} /><input placeholder="Search notes" value={query} onChange={e => setQuery(e.target.value)} /></div><div className="row" style={{ gap: 4, marginTop: 6 }}><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(true)}>Collapse all</button><button className="btn" style={{ flex: 1 }} onClick={() => setAllCollapsed(false)}>Expand all</button></div>
+              <button className={'icon ' + (gallery ? 'on' : '')} title="Gallery view" onClick={() => setGallery(g => g ? null : { parent: null })}><LayoutGrid size={16} /></button>
               <button className={'icon ' + (sel ? 'on' : '')} title="Select notes" onClick={() => setSel(x => x ? null : [])}><CheckSquare size={16} /></button>
               <button className="icon" title="New note" onClick={() => newNote(null)}><Plus size={17} /></button></div>
             {sel && <div className="selbar"><b>{sel.length} selected</b>
               <button onClick={() => setSel(sel.length === vault.notes.length ? [] : vault.notes.map(n => n.id))}>{sel.length === vault.notes.length ? 'Select none' : 'Select all'}</button>
               <button className="danger" disabled={!sel.length} onClick={() => deleteMany(sel)}><Trash2 size={13} /> Delete</button>
               <button onClick={() => setSel(null)}>Cancel</button></div>}
-            <div className="tree" onDragOver={e => e.preventDefault()} onDrop={() => { if (dragId) reparent(dragId, null); setDragId(null) }}>
+            <div className="tree" onDragOver={e => e.preventDefault()} onDrop={() => { const d = dragRef.current; dragRef.current = null; if (d) reparent(d, null) }}>
               <div className="sec">Notes</div>
               {filtered ? filtered.map(n => <div key={n.id} className={'tree-item ' + (n.id === activeId ? 'sel' : '')} onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><FileText size={14} /><span className="t">{n.title || 'Untitled'}</span></div>)
                 : children(null).map(n => <TreeRow key={n.id} n={n} depth={0} />)}
@@ -638,8 +660,10 @@ export default function App() {
             <input ref={importRef} type="file" accept=".md,.markdown,.txt,.onyx" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
           </aside>
         )}
+        {sidebar && innerWidth >= 900 && <div className="resizer" title="Drag to resize, double-click to reset" onDoubleClick={() => { setSideW(264); try { localStorage.removeItem('onyx.sideW') } catch { /* ignore */ } }} onPointerDown={e => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let w = w0; const mv = (ev: PointerEvent) => { w = Math.min(560, Math.max(200, w0 + ev.clientX - x0)); setSideW(w) }; const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); try { localStorage.setItem('onyx.sideW', String(w)) } catch { /* ignore */ } }; addEventListener('pointermove', mv); addEventListener('pointerup', up) }} />}
         <main>
-          {inMap
+          {gallery ? <Gallery notes={vault.notes} maps={vault.maps} parent={gallery.parent} onParent={p => setGallery({ parent: p })} onOpen={open} />
+          : inMap
             ? <>
               <div className="map-head"><input className="map-title" value={map!.title} onChange={e => patchMap({ ...map!, title: e.target.value, updatedAt: Date.now() })} placeholder="Map name" />
                 {map!.noteId && vault.notes.some(n => n.id === map!.noteId) && <button className="btn" onClick={() => open(map!.noteId!)}><FileText size={14} /> Open note</button>}</div>
@@ -671,6 +695,7 @@ export default function App() {
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems(ctx.kind, ctx.id)} close={() => setCtx(null)} />}
       {modal === 'settings' && <SettingsModal s={settings} onChange={setSettings} status={status} onClose={() => setModal(null)} onSetup={() => { setModal(null); setSetup(true) }} onSync={() => runSync(true)} onImportAI={() => { setModal(null); setImportOpen('') }} onRunAuto={runAuto} onEmailPermission={enableEmail}
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
+      {styleId && vault.notes.find(n => n.id === styleId) && <StyleDialog note={vault.notes.find(n => n.id === styleId)!} onChange={p => patchNote(styleId, () => p, false)} onClose={() => setStyleId(null)} />}
       {modal === 'outline' && <Outline notes={vault.notes} maps={vault.maps} onOpen={open} onExport={exportOnyx} onClose={() => setModal(null)} />}
       {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
