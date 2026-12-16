@@ -6,7 +6,7 @@ import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
 import { Md } from './Md'
 import { attachmentPrompt, extract, type Attachment } from './extract'
-import { extractHtml, extractSvg } from './diagram'
+import { extractAllHtml, extractSvg } from './diagram'
 
 export type Ask = (system: string, msgs: Msg[]) => Promise<AIResult>
 export type Notify = (text: string, action?: { label: string; run: () => void }) => void
@@ -20,7 +20,7 @@ interface Props {
   onAIDiagram: () => void
   onQuiz: () => void
   onAutomation: (request: string) => Promise<string>
-  onSim: (html: string) => void
+  onSim: (html: string | string[]) => void
   onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
@@ -87,8 +87,8 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
       const r = await ask(sys, api)
       let extra = ''
       if (auto) {
-        const svg = extractSvg(r.text), html = !svg && /```html/i.test(r.text) ? extractHtml(r.text) : null
-        if (html) { onSim(html); extra = '\n\n*Simulation added to your note.*' }
+        const svg = extractSvg(r.text), htmls = !svg && /```html/i.test(r.text) ? extractAllHtml(r.text) : []
+        if (htmls.length) { onSim(htmls); extra = htmls.length > 1 ? `\n\n*${htmls.length} simulations added to your note.*` : '\n\n*Simulation added to your note.*' }
         else if (svg) { onSvg(svg, 'diagram'); extra = '\n\n*Diagram added to your note.*' }
         else if (/\b(write|make|create|generate|turn)\b[^.?]*\bnotes?\b/i.test(text) && r.text.length > 300) { onDraft(firstHeading(r.text) || note.title + ' notes', textToBlocks(r.text)); extra = '\n\n*Saved to your vault as a draft.*' }
       }

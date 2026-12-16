@@ -105,6 +105,11 @@ export async function genFlow(ask: Ask, topic: string, context: string): Promise
 }
 
 // ---------- interactive simulations / animations (single-file HTML, run in a locked-down iframe) ----------
+export function extractAllHtml(text: string): string[] {
+  const out: string[] = []
+  for (const m of text.matchAll(/```html\s*\n([\s\S]*?)```/gi)) { const h = extractHtml('```html\n' + m[1] + '\n```'); if (h) out.push(h) }
+  return out
+}
 export function extractHtml(text: string): string | null {
   const m = text.match(/```(?:html)?\s*\n([\s\S]*?)```/i), src = (m ? m[1] : text).trim()
   const i = src.search(/<!doctype html|<html[\s>]/i); const doc = i >= 0 ? src.slice(i) : ''

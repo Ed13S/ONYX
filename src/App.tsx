@@ -313,9 +313,10 @@ export default function App() {
     setView('note'); notify('Diagram added to your note.')
   }
 
-  const insertSim = (html: string, noteId = activeIdRef.current) => {
-    patchNote(noteId, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), block('sim', html), block('p', '')] }))
-    setView('note'); notify('Simulation added to your note.')
+  const insertSim = (html: string | string[], noteId = activeIdRef.current) => {
+    const list = Array.isArray(html) ? html : [html]
+    patchNote(noteId, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...list.map(h => block('sim', h)), block('p', '')] }))
+    setView('note'); notify(list.length > 1 ? `${list.length} simulations added to your note.` : 'Simulation added to your note.')
   }
   const [diagKind, setDiagKind] = useState<'sim' | undefined>()
   // one visual of each kind, chosen by the AI to fit this note
