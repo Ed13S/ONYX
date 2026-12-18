@@ -222,7 +222,7 @@ export default function App() {
   }
   const keepAllDrafts = () => { const c = vaultRef.current.notes.filter(n => n.aiDraft).length; setVault(v => ({ ...v, notes: v.notes.map(n => n.aiDraft ? { ...n, aiDraft: false, tags: n.tags.filter(t => t !== 'ai-draft'), updatedAt: Date.now() } : n) })); notify(c ? `Kept ${c} draft${c > 1 ? 's' : ''}.` : 'No drafts to keep.') }
   const showMap = () => {
-    const existing = note.mapId && vault.maps.find(m => m.id === note.mapId)
+    const existing = (note.mapId && vault.maps.find(m => m.id === note.mapId)) || vault.maps.find(m => m.noteId === note.id && !m.parentMapId) || vault.maps.find(m => m.noteId === note.id)
     if (existing) return openMapId(existing.id)
     const deep = vault.notes.some(c => c.parentId === note.id && vault.notes.some(g => g.parentId === c.id))
     const list = deep ? seedMapTree(note, vault.notes) : [seedMap(note, vault.notes)], m = list[0]
@@ -618,7 +618,7 @@ export default function App() {
       <header>
         <button className="icon" onClick={() => { setSidebar(s => !s); if (compact) setDrawer(false) }} title="Sidebar"><PanelLeft size={18} /></button>
         <div className="crumbs">{inMap ? <span><button onClick={() => setView('note')}>{note.title || 'Untitled'}</button><ChevronRight size={12} /><button>{map!.title}</button></span> : crumbs.map((c, i) => <span key={c.id}>{i > 0 && <ChevronRight size={12} />}<button onClick={() => open(c.id)}>{c.title || 'Untitled'}</button></span>)}</div>
-        <div className="viewtabs"><button className={!inMap ? 'on' : ''} onClick={() => setView('note')}><FileText size={14} /> <span>Note</span></button><button className={inMap ? 'on' : ''} onClick={() => map ? setView('map') : showMap()}><Network size={14} /> <span>Map</span></button></div>
+        <div className="viewtabs"><button className={!inMap ? 'on' : ''} onClick={() => setView('note')}><FileText size={14} /> <span>Note</span></button><button className={inMap ? 'on' : ''} onClick={() => inMap ? undefined : showMap()}><Network size={14} /> <span>Map</span></button></div>
         <div className="spacer" />
         <button className="pill" onClick={() => settings.syncMode === 'drive' ? runSync(true) : setModal('settings')} title={settings.syncMode === 'drive' ? 'Click to sync now' : 'Saved on this device'}>
           {status === 'Syncing' ? <Loader2 size={13} className="spin" /> : online ? <Cloud size={13} /> : <CloudOff size={13} />}{!narrow && <> {settings.syncMode === 'drive' ? status : 'Saved on device'}</>}
