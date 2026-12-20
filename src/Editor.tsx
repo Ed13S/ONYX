@@ -8,8 +8,9 @@ import type { Block, BlockType, MindMap, Note } from './types'
 import { block, textToBlocks, uid } from './store'
 import { ContextMenu, NotePicker, Modal, useLongPress, type MenuItem } from './ui'
 import { EquationBlock, MathPopover } from './Equation'
-import { RichText, type RTApi } from './RichText'
+import { RichText, mathSpan, type RTApi } from './RichText'
 import { fixWord } from './autocorrect'
+import { PAIRS, fixToken, symbolize } from './symbols'
 import { delFile, fmtSize, getFile, putFile } from './attachments'
 
 export type Placement = 'child' | 'independent' | 'auto'
@@ -190,6 +191,26 @@ export function Editor(p: Props) {
       else setSlash(null)
       return
     }
+    if (p.autoCorrect && e.inputType === 'insertText' && e.data && getSelection()?.isCollapsed) {
+      const t0 = api.text(), c0 = api.caret(), before = t0.slice(0, c0), open = ((before.replace(/\\\$/g, '').match(/\$/g) || []).length % 2) === 1
+      const sel0 = getSelection() as Selection & { modify: (a: string, b: string, c: string) => void }
+      const swap = (n: number, to: string) => { for (let i = 0; i < n; i++) sel0.modify('extend', 'backward', 'character'); document.execCommand('insertText', false, to) }
+      if (!open && e.data.length === 1 && PAIRS[before.slice(-1) + e.data]) { e.preventDefault(); swap(1, PAIRS[before.slice(-1) + e.data]); return }
+      if (!open && /^[\s.,;:!?)]$/.test(e.data)) {
+        const word = before.match(/(\S+)$/)?.[1] || ''
+        const core = word.replace(/[.,;:!?)]+$/, ''), fx = core && fixToken(core)
+        if (fx && core.length) { const tail = word.length - core.length; if (!tail) {
+          e.preventDefault()
+          if (fx.startsWith('$') && fx.endsWith('$') && fx.length > 2) {   // real inline math, not literal dollar signs
+            swap(core.length, '')
+            const old = api.insertMath(), sp = mathSpan(fx.slice(1, -1)); old.replaceWith(sp)
+            const z = document.createTextNode('\u200b'); sp.after(z)
+            const r = document.createRange(), sl = getSelection(); r.setStart(z, 1); r.collapse(true); sl?.removeAllRanges(); sl?.addRange(r)
+            document.execCommand('insertText', false, e.data); api.commit()
+          } else swap(core.length, fx + e.data)
+          return } }
+      }
+    }
     if (p.autoCorrect && e.inputType === 'insertText' && e.data && /^[\s.,;:!?)]$/.test(e.data) && getSelection()?.isCollapsed) {
       const t = api.text(), c = api.caret(), m = t.slice(0, c).match(/([A-Za-z']+)$/)
       if (m && !/[$\\]$/.test(t.slice(0, c - m[1].length))) {
@@ -241,7 +262,8 @@ export function Editor(p: Props) {
   }
 
   const onPasteText = (b: Block) => (text: string, api: RTApi) => {
-    if (!/\n/.test(text.trim())) return false
+    const sym = symbolize(text)
+    if (!/\n/.test(text.trim())) { if (sym !== text) { api.insertText(sym); return true } return false }
     const nbs = textToBlocks(text), bl = blocksRef.current, i = idx(b.id)
     const blank = !api.text().trim()
     set(blank ? [...bl.slice(0, i), ...nbs, ...bl.slice(i + 1)] : [...bl.slice(0, i + 1), ...nbs, ...bl.slice(i + 1)])

@@ -20,6 +20,7 @@ import { putFile } from './attachments'
 import { readInbox } from './inbox'
 import { ImportAI } from './ImportAI'
 import { Outline } from './Outline'
+import { symbolize } from './symbols'
 import { Gallery } from './Gallery'
 import { NoteIcon, StyleDialog, bySort } from './look'
 import { seedMapTree } from './store'
@@ -530,6 +531,7 @@ export default function App() {
     { group: 'Create', label: 'Set icon and colour for this note', run: () => setStyleId(note.id) },
     { group: 'View', label: 'Collapse all notes in the sidebar', run: () => setAllCollapsed(true) },
     { group: 'View', label: 'Expand all notes in the sidebar', run: () => setAllCollapsed(false) },
+    { group: 'Edit', label: 'Turn LaTeX in this note into symbols and equations', run: () => { patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, text: symbolize(b.text || ''), ...(b.body ? { body: symbolize(b.body) } : {}) })) })); notify('Converted \\alpha, \\frac{…}{…}, ≤ style shortcuts and \\( \\) maths in this note.') } },
     { group: 'App', label: 'Keep all AI drafts as final notes', run: keepAllDrafts },
     { group: 'App', label: 'Show notebook outline (folders, notes, dates)', run: () => setModal('outline') },
     { group: 'App', label: 'Export everything as a .onyx file', run: () => exportOnyx() },

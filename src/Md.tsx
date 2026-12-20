@@ -1,3 +1,4 @@
+import { symbolize } from './symbols'
 import { Sim } from './Sim'
 import { extractHtml } from './diagram'
 import { Fragment, type ReactNode } from 'react'
@@ -5,7 +6,8 @@ import { InlineMath } from './Equation'
 import { sanitizeSvg } from './diagram'
 
 const MATH = /(?<![\\$])\$(?!\s)([^$\n]*?[^\s$\\])\$(?!\d)/g
-const norm = (t: string) => t.replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n$$' + m.trim() + '$$\n').replace(/\\\(([\s\S]*?)\\\)/g, (_, m) => '$' + m.trim() + '$')
+const norm = (t: string) => symbolize(normOld(t))
+const normOld = (t: string) => t.replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n$$' + m.trim() + '$$\n').replace(/\\\(([\s\S]*?)\\\)/g, (_, m) => '$' + m.trim() + '$')
 
 function styled(s: string, k: string): ReactNode[] {
   const out: ReactNode[] = []; const re = /(\*\*[^*]+\*\*)|(`[^`]+`)|(\*[^*\s][^*]*\*)/g; let last = 0, m: RegExpExecArray | null, i = 0

@@ -1,3 +1,4 @@
+import { symbolize } from './symbols'
 import type { Block, BlockType, MindMap, Note, Provider, ProviderKind, Settings, Vault } from './types'
 
 import { layoutMap } from './layout'
@@ -106,7 +107,8 @@ export const noteToMarkdown = (n: Note) => `---\nid: ${n.id}\ntitle: ${n.title}\
 
 
 /** Normalises AI/Markdown output into ONYX blocks: headings, lists, equations, callouts, tables as text. */
-export function textToBlocks(src: string): Block[] {
+export function textToBlocks(src0: string): Block[] {
+  const src = symbolize(src0)
   let t = src.replace(/\r/g, '')
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n$$' + m.trim() + '$$\n')
     .replace(/\\\(([\s\S]*?)\\\)/g, (_, m) => '$' + m.trim() + '$')
