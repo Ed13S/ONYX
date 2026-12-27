@@ -13,6 +13,13 @@ You can install it like an app: on iPad or iPhone use Share → Add to Home Scre
 - **Organise notes.** Nest notes in the sidebar and drag to rearrange. A link block finds an existing note or makes a new one.
 - **Draw mind maps.** Pan and zoom, drag nodes, bend lines, and press Tab or Enter to add branches. Turn any node into its own page, or link it to a note.
 - **Study with the AI tutor.** It reads the note you have open. Ask questions, make flashcards with spaced review, and generate Cornell notes, cheat sheets and summaries. You can attach PDFs, Word files, text and images.
+- **Nested mind maps.** A main map with sub-maps for each branch.
+- **Quizzes.** Make quizzes from your notes or dropped files, with difficulty, question types and a timed exam mode.
+- **Simulations.** Ask the tutor to add interactive simulations to a note.
+- **Automations.** Schedule quizzes, flashcards, summaries or reminders (they run while ONYX is open).
+- **Gallery and outline.** Note icons and colours, folders, drag to reorder and nest, and select many blocks at once.
+- **Automatic symbols.** Typing `->`, `<=`, `x^2` or `\alpha` turns into proper symbols.
+- **Send notes to others** as `.onyx` files.
 - **Quick navigation.** Command palette `Ctrl/Cmd+K`, quick switcher `Ctrl/Cmd+P`.
 - **Share and back up.** Export as Markdown, print or save as PDF, or back up the whole vault. You can also import Markdown files.
 
@@ -54,26 +61,22 @@ Everything below runs in your browser with nothing to install. My main site is <
 | [Part Doctor](https://ed13s.github.io/doc/) | Check and repair Fritzing parts |
 | [Enclosure Generator](https://ed13s.github.io/Enclosure-Generator/) | AI-made 3D-printable cases |
 | [Exam Timer](https://ed13s.github.io/Exam-Timer/) | Reading and writing time countdown |
+| [Part Finder](https://ed13s.github.io/Part-Finder/) | Find and price the parts for your build |
 <!-- more-tools:end -->
 
 ## Licence
 
 All rights reserved. You may use ONYX through the link above, or open an unmodified copy on your own device for personal use. You may not copy, modify, host or redistribute it. Suggestions are welcome: [open an issue](https://github.com/Ed13S/ONYX/issues). Full terms in [LICENSE](LICENSE).
 
-## Install on iPad / iPhone (free, no Xcode)
-Open the site in **Safari**, tap **Share → Add to Home Screen**. ONYX then launches full screen like an app, keeps working offline, and uses the same Google sign-in. (Safari is required on iOS; Chrome on iPad can't install web apps.)
-
 ## Desktop apps (Mac / Windows)
-Run **Actions → Desktop apps → Run workflow** (or push a `v*` tag). Download the `.dmg` / `.exe` from the run's artifacts or the release. The apps are unsigned. On Mac, after dragging ONYX into Applications, run this once in Terminal, then open it normally:
+
+| Computer | Download |
+|---|---|
+| Mac (Apple chip) | [ONYX for Apple silicon](https://github.com/Ed13S/ONYX/releases/latest/download/ONYX-2.0.0-mac-arm64.dmg) |
+| Mac (Intel) | [ONYX for Intel Mac](https://github.com/Ed13S/ONYX/releases/latest/download/ONYX-2.0.0-mac-x64.dmg) |
+| Windows | [ONYX for Windows](https://github.com/Ed13S/ONYX/releases/latest/download/ONYX-2.0.0-win-x64.exe) |
+ The apps are unsigned. On Mac, after dragging ONYX into Applications, run this once in Terminal, then open it:
 
 ```
 xattr -cr /Applications/ONYX.app
 ```
-
-(If it still refuses, right-click → Open.) Add `http://localhost:47321` to your Google OAuth client's *Authorized JavaScript origins* so sign-in works in the desktop app.
-
-## Connect outside AI tools (MCP, free)
-Download `onyx-mcp.mjs` (Settings → Outside AI), point your MCP-capable AI app at it, and choose the same inbox folder in ONYX. See Settings → Outside AI for the config snippet.
-
-## Cloud AIs writing straight into ONYX (Claude.ai, ChatGPT)
-`relay/` is a free Cloudflare Worker that speaks MCP over HTTPS. Deploy it from the Cloudflare dashboard (Workers & Pages → Import a repository → `Ed13S/ONYX`, root directory `relay`), add an `ONYX_SECRET` variable, then paste `https://…workers.dev/mcp/<secret>` into ONYX (Settings → Outside AI) and into your AI's custom connector. Notes arrive as drafts while ONYX is open.
