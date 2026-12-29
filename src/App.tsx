@@ -14,6 +14,8 @@ import { Studio } from './Studio'
 import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { HistoryDialog } from './History'
+import { PhotoNotes } from './PhotoNotes'
+import { readImages } from './vision'
 import { WritingFixDialog } from './WritingFix'
 import { snapshot, versionsOf } from './versions'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
@@ -528,6 +530,7 @@ export default function App() {
     addEventListener('keydown', k); addEventListener('beforeinput', bi, true); return () => { removeEventListener('keydown', k); removeEventListener('beforeinput', bi, true) }
   }, [])
 
+  const [photo, setPhoto] = useState<null | 'new' | 'insert'>(null)
   const seenNotes = useRef<Map<string, Note> | null>(null)
   useEffect(() => {
     const t = setTimeout(() => {
@@ -556,6 +559,7 @@ export default function App() {
     { group: 'App', label: 'Export everything as a .onyx file', run: () => exportOnyx() },
     { group: 'App', label: 'Export this note and its sub-notes as a .onyx file', run: () => exportOnyx(note.id) },
     { group: 'App', label: 'Import a .onyx or Markdown file', run: () => importRef.current?.click() },
+    { group: 'Create', label: 'Photos to notes: handwriting, a book page or a whiteboard', run: () => setPhoto('new') },
     { group: 'App', label: 'Import notes from an AI (paste or drop)', run: () => setImportOpen('') },
     { group: 'App', label: 'Check the AI inbox folder now', run: () => checkFolder(true) },
     { group: 'Create', label: 'Improve this note with AI (expand into full notes)', run: () => improveNote() },
@@ -704,7 +708,7 @@ export default function App() {
                 onTitle={title => patchNote(note.id, () => ({ title }))}
                 onOpenNote={open} onCreateNote={createNote} onOpenMap={openMapId}
                 onNewMap={k => addMap(k === 'note' ? seedMap(note, vault.notes) : BLANK_MAP(note.title ? note.title + ' map' : 'New map', note.id), false)}
-                onAIDiagram={k => { setDiagKind(k); setModal('diagram') }} onTweakSim={(html, ins) => tweakSim(askAI, html, ins)} autoCorrect={settings.autoCorrect} onFix={id => { if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings (or set up your ONYX Cloud AI) to use the writing fixer.'); setFixBlock(id); setModal('writefix') }} />
+                onAIDiagram={k => { setDiagKind(k); setModal('diagram') }} onTweakSim={(html, ins) => tweakSim(askAI, html, ins)} autoCorrect={settings.autoCorrect} onPhoto={() => setPhoto('insert')} onReadInk={async png => readImages(askAI, [{ mime: 'image/png', data: png }], 'handwriting', false)} onFix={id => { if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings (or set up your ONYX Cloud AI) to use the writing fixer.'); setFixBlock(id); setModal('writefix') }} />
               <div className="meta">Edited {timeAgo(note.updatedAt)} · {note.blocks.reduce((s, b) => s + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0)} words</div>
             </div></div>}
         </main>
@@ -740,6 +744,11 @@ export default function App() {
           </div></Modal>
       })()}
       {pendingAuto && <ApproveAutomation a={pendingAuto} onClose={() => setPendingAuto(null)} onApprove={a => { setSettings(s => ({ ...s, automations: [...(s.automations || []), { ...a, created: Date.now() }] })); setPendingAuto(null); notify(`Saved “${a.name}”.`) }} />}
+      {photo && <PhotoNotes ask={askAI} insert={photo === 'insert'} onClose={() => setPhoto(null)} onDone={(title, md) => {
+        if (photo === 'insert') patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...textToBlocks(md), block('p', '')] }))
+        else takeInbox([{ id: 'photo:' + Date.now(), name: 'photo-notes.md', text: `---\ntitle: "${title.replace(/"/g, "'")}"\nsource: photo\n---\n\n${md}\n` }])
+        notify(photo === 'insert' ? 'Added the text from your photos.' : 'Made a note from your photos. It is a draft you can review and keep.')
+      }} />}
       {importOpen !== null && <ImportAI seed={importOpen} onImport={importText} onClose={() => setImportOpen(null)} />}
       {modal === 'quiz' && <QuizMode note={note} notes={vault.notes} settings={settings} ask={askAI} onClose={() => setModal(null)} onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)} openSettings={() => setModal('settings')} />}
       {modal === 'diagram' && <DiagramDialog note={note} settings={settings} ask={askAI} onClose={() => setModal(null)} onMap={m => addMap(m)} onSvg={insertSvg} onSim={h => insertSim(h)} initial={diagKind} onTopic={async (t, c) => { await buildTopic(t, c) }} openSettings={() => setModal('settings')} />}
