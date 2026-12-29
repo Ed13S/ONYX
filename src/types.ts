@@ -32,6 +32,7 @@ export interface Note {
   color?: string
   order?: number         // position among its siblings
   folder?: boolean       // a folder: just a container for other notes
+  shareId?: string       // id of its public read-only page on the relay
 }
 
 export interface MapNode { id: string; label: string; icon?: string; x: number; y: number; noteId?: string; mapId?: string; color?: string }

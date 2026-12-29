@@ -4,11 +4,15 @@ import type { Block, Note, Vault } from './types'
 import { block, blocksToText, noteToMarkdown, textToBlocks } from './store'
 import type { Conflict } from './drive'
 import { Modal } from './ui'
+import { publishShare, shareUrl, unshare, validRelay } from './relay'
 
 const save = (name: string, text: string, type = 'text/markdown') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
 
-export function ShareDialog({ note, vault, onClose }: { note: Note; vault: Vault; onClose: () => void }) {
-  const [copied, setCopied] = useState(false)
+export function ShareDialog({ note, vault, relayUrl, onShared, onClose }: { note: Note; vault: Vault; relayUrl?: string; onShared: (id: string | undefined) => void; onClose: () => void }) {
+  const [copied, setCopied] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [linkCopied, setLinkCopied] = useState(false)
+  const ok = !!relayUrl && validRelay(relayUrl), link = ok && note.shareId ? shareUrl(relayUrl!, note.shareId) : ''
+  const publish = async () => { setBusy(true); setErr(''); try { onShared(await publishShare(relayUrl!, { id: note.shareId, title: note.title || 'Untitled', markdown: blocksToText(note.blocks) })) } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  const stop = async () => { setBusy(true); try { await unshare(relayUrl!, note.shareId!) } catch { /* page may already be gone */ } onShared(undefined); setBusy(false) }
   const md = noteToMarkdown(note)
   const print = () => {
     const w = window.open('', '_blank'); if (!w) return
@@ -22,7 +26,15 @@ export function ShareDialog({ note, vault, onClose }: { note: Note; vault: Vault
     { icon: <Printer size={18} />, t: 'Print or save as PDF', d: 'Clean printable page', go: print },
     { icon: <FileDown size={18} />, t: 'Back up whole vault', d: 'Every note and map as one file', go: () => save('onyx-vault-backup.json', JSON.stringify(vault), 'application/json') },
   ]
-  return <Modal title="Share or export" onClose={onClose} className="small">{opts.map(o => <button key={o.t} className="choice row" onClick={o.go}><span className="ic">{o.icon}</span><span><b>{o.t}</b><small>{o.d}</small></span></button>)}</Modal>
+  return <Modal title="Share or export" onClose={onClose} className="small">
+    <div className="guide open" style={{ marginBottom: 6 }}><b>Share as a web page</b>
+      {!ok ? <p className="muted small">Anyone with the link can read this note, no ONYX needed. Needs your ONYX relay: set it up in Settings, Outside AI.</p> : !link ? <>
+        <p className="muted small">Makes a read-only page with a private link. Only people you send the link to can find it.</p>
+        <button className="btn primary" disabled={busy} onClick={publish}>{busy ? 'Publishing…' : 'Create link'}</button></> : <>
+        <div className="sharelink"><input readOnly value={link} onFocus={e => e.target.select()} /><button className="btn" onClick={() => { navigator.clipboard.writeText(link); setLinkCopied(true) }}>{linkCopied ? 'Copied' : 'Copy'}</button></div>
+        <div className="row" style={{ gap: 8, marginTop: 8 }}><button className="btn" disabled={busy} onClick={publish}>{busy ? 'Updating…' : 'Update page with my latest edits'}</button><button className="btn" disabled={busy} onClick={stop}>Stop sharing</button></div></>}
+      {err && <p className="err">{err}</p>}</div>
+    {opts.map(o => <button key={o.t} className="choice row" onClick={o.go}><span className="ic">{o.icon}</span><span><b>{o.t}</b><small>{o.d}</small></span></button>)}</Modal>
 }
 
 export function HelpDialog({ onClose }: { onClose: () => void }) {

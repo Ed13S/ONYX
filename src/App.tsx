@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ChevronRight, CircleHelp, Cloud, CloudOff, Copy, FilePlus2, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, Palette as PaletteIcon, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
+  ChevronRight, CircleHelp, History, Cloud, CloudOff, Copy, FilePlus2, FileText, Folder, FolderInput, FolderPlus, LayoutGrid, Palette as PaletteIcon, Loader2, MoreHorizontal, Network, PanelLeft, PanelRight,
   Pencil, Plus, Search, Settings as Cog, Share2, Trash2, ArrowUpToLine, X, MoreVertical, GraduationCap, CheckSquare, Contrast, Sparkles,
 } from 'lucide-react'
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
@@ -13,6 +13,9 @@ import { QuizMode } from './Quiz'
 import { Studio } from './Studio'
 import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
+import { HistoryDialog } from './History'
+import { WritingFixDialog } from './WritingFix'
+import { snapshot, versionsOf } from './versions'
 import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './DiagramDialog'
 import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
@@ -64,7 +67,8 @@ export default function App() {
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline' | 'history' | 'writefix'>(null)
+  const [fixBlock, setFixBlock] = useState<string | undefined>()
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
   const [conflicts, setConflicts] = useState<Conflict[]>([])
@@ -522,6 +526,19 @@ export default function App() {
     addEventListener('keydown', k); addEventListener('beforeinput', bi, true); return () => { removeEventListener('keydown', k); removeEventListener('beforeinput', bi, true) }
   }, [])
 
+  const seenNotes = useRef<Map<string, Note> | null>(null)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      const prev = seenNotes.current, now = new Map(vault.notes.map(n => [n.id, n]))
+      if (prev) for (const n of vault.notes) {
+        const o = prev.get(n.id); if (!o || o.updatedAt === n.updatedAt || n.folder) continue
+        if (!versionsOf(n.id).length) snapshot(o, true)
+        snapshot(n)
+      }
+      seenNotes.current = now
+    }, 15000)
+    return () => clearTimeout(t)
+  }, [vault.notes])
   const commands = useMemo(() => [
     { group: 'Create', label: 'New note', run: () => newNote(null) },
     { group: 'Create', label: 'New note inside this one', run: () => newNote(note.id) },
@@ -546,7 +563,8 @@ export default function App() {
     { group: 'Create', label: 'Add a diagram + simulation to this note (AI)', run: () => addVisuals() },
     { group: 'Create', label: 'Add visuals to every page in this map (AI)', run: addMapVisuals },
     { group: 'Create', label: 'AI diagram', run: () => setModal('diagram') },
-    { group: 'Create', label: 'Fix spelling and grammar in this note (AI)', run: () => fixText() },
+    { group: 'Create', label: 'Writing fixer: spelling, grammar, expression (AI)', run: () => { if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings (or set up your ONYX Cloud AI) first.'); setFixBlock(undefined); setModal('writefix') } },
+    { group: 'Vault', label: 'Version history of this note', run: () => setModal('history') },
     { group: 'Create', label: 'Add equation block to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('equation')] })) } },
     { group: 'Create', label: 'Add dropdown to this note', run: () => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks, block('toggle', '', { open: true, body: '' })] })) } },
     { group: 'View', label: 'Open this note’s mind map', run: showMap },
@@ -593,6 +611,7 @@ export default function App() {
     { label: 'Delete', icon: <Trash2 size={15} />, danger: true, onClick: () => deleteMap(id) },
   ] : kind === 'more' ? [
     { label: 'Search and commands', icon: <Search size={15} />, onClick: () => setPalette('cmd') },
+    { label: 'Version history', icon: <History size={15} />, onClick: () => setModal('history') },
     { label: 'Share or export', icon: <Share2 size={15} />, onClick: () => setModal('share') },
     { label: 'Help', icon: <CircleHelp size={15} />, onClick: () => setModal('help') },
     { label: 'Settings', icon: <Cog size={15} />, onClick: () => setModal('settings') },
@@ -683,7 +702,7 @@ export default function App() {
                 onTitle={title => patchNote(note.id, () => ({ title }))}
                 onOpenNote={open} onCreateNote={createNote} onOpenMap={openMapId}
                 onNewMap={k => addMap(k === 'note' ? seedMap(note, vault.notes) : BLANK_MAP(note.title ? note.title + ' map' : 'New map', note.id), false)}
-                onAIDiagram={k => { setDiagKind(k); setModal('diagram') }} onTweakSim={(html, ins) => tweakSim(askAI, html, ins)} autoCorrect={settings.autoCorrect} onFix={fixText} />
+                onAIDiagram={k => { setDiagKind(k); setModal('diagram') }} onTweakSim={(html, ins) => tweakSim(askAI, html, ins)} autoCorrect={settings.autoCorrect} onFix={id => { if (!aiReady(settingsRef.current)) return notify('Add an AI key in Settings (or set up your ONYX Cloud AI) to use the writing fixer.'); setFixBlock(id); setModal('writefix') }} />
               <div className="meta">Edited {timeAgo(note.updatedAt)} · {note.blocks.reduce((s, b) => s + (b.text.trim() ? b.text.trim().split(/\s+/).length : 0), 0)} words</div>
             </div></div>}
         </main>
@@ -703,7 +722,9 @@ export default function App() {
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {styleId && vault.notes.find(n => n.id === styleId) && <StyleDialog note={vault.notes.find(n => n.id === styleId)!} onChange={p => patchNote(styleId, () => p, false)} onClose={() => setStyleId(null)} />}
       {modal === 'outline' && <Outline notes={vault.notes} maps={vault.maps} onOpen={open} onExport={exportOnyx} onClose={() => setModal(null)} />}
-      {modal === 'share' && <ShareDialog note={note} vault={vault} onClose={() => setModal(null)} />}
+      {modal === 'share' && <ShareDialog note={note} vault={vault} relayUrl={settings.relayUrl} onShared={id => patchNote(note.id, () => ({ shareId: id }), false)} onClose={() => setModal(null)} />}
+      {modal === 'history' && <HistoryDialog note={note} onClose={() => setModal(null)} onRestore={(title, blocks) => { snapshot(note, true); patchNote(note.id, () => ({ title, blocks })); notify('Restored an earlier version. The version you replaced is in History too.') }} />}
+      {modal === 'writefix' && <WritingFixDialog blocks={note.blocks} blockId={fixBlock} ask={askAI} onClose={() => setModal(null)} onApply={map => { snapshot(note, true); patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, ...(map.has(b.id + 'text') ? { text: map.get(b.id + 'text')! } : {}), ...(map.has(b.id + 'body') ? { body: map.get(b.id + 'body')! } : {}) })) })); notify(`Applied ${map.size} ${map.size === 1 ? 'change' : 'changes'}.`, { label: 'History', run: () => setModal('history') }) }} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
       {moveId && (() => {
         const mv = vault.notes.find(n => n.id === moveId)!, bad = new Set<string>([moveId])

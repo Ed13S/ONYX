@@ -19,3 +19,17 @@ export async function testRelay(mcpUrl: string): Promise<string> {
   if (!validRelay(mcpUrl)) return 'That does not look like an ONYX relay address (it should end in /mcp/ and your secret).'
   try { const r = await fetch(inboxUrl(mcpUrl)); return r.ok ? 'Connected. ONYX will collect notes sent by your AI.' : r.status === 404 ? 'The secret in the address does not match the Worker’s ONYX_SECRET.' : 'The relay answered with an error (' + r.status + ').' } catch { return 'Could not reach that address.' }
 }
+
+// ---- shared pages and ONYX's own AI service live on the same Worker
+export const relayBase = (mcp: string) => mcp.trim().replace(/\/mcp\/.*$/, '')
+const relaySecret = (mcp: string) => mcp.trim().split('/mcp/')[1] || ''
+export const aiUrl = (mcp: string) => `${relayBase(mcp)}/ai/${relaySecret(mcp)}`
+export const shareUrl = (mcp: string, id: string) => `${relayBase(mcp)}/s/${id}`
+export const CLOUD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+export async function publishShare(mcp: string, p: { id?: string; title: string; markdown: string }): Promise<string> {
+  const markdown = p.markdown.replace(/<details><summary>([\s\S]*?)<\/summary>\n?([\s\S]*?)\n?<\/details>/g, '**$1**\n\n$2')
+  const r = await fetch(`${relayBase(mcp)}/share/${relaySecret(mcp)}`, { method: 'POST', body: JSON.stringify({ ...p, markdown }) })
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Relay ' + r.status)
+  return j.id as string
+}
+export const unshare = (mcp: string, id: string) => fetch(`${relayBase(mcp)}/share/${relaySecret(mcp)}`, { method: 'POST', body: JSON.stringify({ remove: true, id }) })

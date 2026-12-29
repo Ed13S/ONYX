@@ -123,7 +123,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
 import { SKILL_TEXT } from './pack'
-import { testRelay } from './relay'
+import { testRelay, validRelay, aiUrl, CLOUD_MODEL } from './relay'
 import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
 function McpPanel() {
@@ -192,6 +192,13 @@ function RelayPanel({ s, onChange }: { s: Settings; onChange: (s: Settings) => v
         <div className="row" style={{ gap: 8, marginTop: 6 }}><input style={{ flex: 1 }} placeholder="https://onyx-relay.you.workers.dev/mcp/your-secret" value={s.relayUrl || ''} onChange={e => { onChange({ ...s, relayUrl: e.target.value.trim() }); setMsg('') }} />
           <button className="btn" onClick={async () => setMsg(await testRelay(s.relayUrl || ''))}>Test</button></div>
         {msg && <p className="muted small">{msg}</p>}</li>
+      <li>Optional, <b>your own AI service</b>: the same Worker can answer ONYX’s AI requests using Cloudflare’s free built-in models (no key, no other company).
+        <div style={{ marginTop: 6 }}><button className="btn" disabled={!validRelay(s.relayUrl || '')} onClick={() => {
+          const url = aiUrl(s.relayUrl || ''), ex = s.providers.find(p => p.kind === 'custom' && p.baseUrl === url)
+          if (ex) return setMsg('ONYX Cloud AI is already added.')
+          const id = 'p' + Math.random().toString(36).slice(2, 8)
+          onChange({ ...s, providers: [{ id, kind: 'custom', name: 'ONYX Cloud AI', apiKey: '', baseUrl: url, model: CLOUD_MODEL, enabled: true }, ...s.providers], chain: [id, ...s.chain] }); setMsg('Added ONYX Cloud AI as your first AI. If you set up the relay before today, redeploy it from GitHub so it gets the AI feature.')
+        }}>Use my relay as an AI provider</button></div></li>
       <li>Add the same address in your AI: <b>Claude.ai</b> → Settings → Connectors → Add custom connector. <b>ChatGPT</b> → Settings → Connectors → Developer mode → Add. No sign-in needed.</li>
       <li>Ask: “Use ONYX to make notes on transistors as switches.” Drafts appear here within about 15 seconds while ONYX is open.</li>
     </ol>

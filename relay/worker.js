@@ -28,6 +28,9 @@ export class Inbox {
   async fetch(req) {
     const p = new URL(req.url).pathname, b = req.method === 'POST' ? await req.json() : null
     if (p === '/put') { await this.st.put(b.id, b.item); return Response.json({ ok: true }) }
+    if (p === '/sput') { await this.st.put('s:' + b.id, b.item); return Response.json({ ok: true }) }
+    if (p === '/sget') return Response.json({ item: (await this.st.get('s:' + b.id)) || null })
+    if (p === '/sdel') { await this.st.delete('s:' + b.id); return Response.json({ ok: true }) }
     if (p === '/del') { await this.st.delete(b.ids || []); return Response.json({ ok: true }) }
     const m = await this.st.list({ prefix: 'n:', limit: 30 }); return Response.json({ items: [...m].map(([id, v]) => ({ id, ...v })) })
   }
@@ -70,13 +73,72 @@ async function rpc(env, m) {
   } catch (e) { return { jsonrpc: '2.0', id, error: { code: -32603, message: String(e.message || e) } } }
 }
 
+
+// ---- shared note pages: a read-only web page per note, at /s/<id>
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+function inline(t) {
+  const math = []
+  t = t.replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (m, a, b) => { math.push(m); return '\u0000' + (math.length - 1) + '\u0000' })
+  t = esc(t).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>')
+    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" rel="noopener nofollow">$1</a>')
+  return t.replace(/\u0000(\d+)\u0000/g, (m, i) => esc(math[+i]))
+}
+function render(md) {
+  const out = []; let list = null
+  const close = () => { if (list) { out.push(`</${list}>`); list = null } }
+  for (const raw of String(md).split('\n')) {
+    const l = raw.trimEnd(); let m
+    if (!l.trim()) { close(); continue }
+    if ((m = l.match(/^(#{1,3})\s+(.*)/))) { close(); out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`) }
+    else if ((m = l.match(/^\s*[-*]\s+(?:\[( |x)\]\s+)?(.*)/))) { if (list !== 'ul') { close(); out.push('<ul>'); list = 'ul' } out.push(`<li>${m[1] ? (m[1] === 'x' ? '☑ ' : '☐ ') : ''}${inline(m[2])}</li>`) }
+    else if ((m = l.match(/^\s*\d+[.)]\s+(.*)/))) { if (list !== 'ol') { close(); out.push('<ol>'); list = 'ol' } out.push(`<li>${inline(m[1])}</li>`) }
+    else if ((m = l.match(/^>\s?(.*)/))) { close(); out.push(`<blockquote>${inline(m[1])}</blockquote>`) }
+    else { close(); out.push(`<p>${inline(l)}</p>`) }
+  }
+  close(); return out.join('\n')
+}
+const page = (title, md, updated) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${esc(title)}</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>:root{color-scheme:light dark}body{font:17px/1.7 Georgia,'Times New Roman',serif;max-width:720px;margin:0 auto;padding:40px 20px 80px;background:#fff;color:#1a1a1f}h1,h2,h3{font-family:system-ui,sans-serif;line-height:1.25}h1{font-size:2em;margin-top:0}code{background:#8882;padding:1px 5px;border-radius:4px}blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid #8886;color:#555}a{color:#4a56e8}footer{margin-top:60px;font:13px system-ui,sans-serif;color:#888;border-top:1px solid #8883;padding-top:14px}@media(prefers-color-scheme:dark){body{background:#101014;color:#e8e8ee}blockquote{color:#aaa}}</style></head>
+<body><h1>${esc(title)}</h1>${render(md)}<footer>Shared from ONYX · updated ${esc(updated)}</footer>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script><script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body,{delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]})"></script></body></html>`
+
+// ---- ONYX's own AI service: Cloudflare Workers AI behind an OpenAI-style endpoint
+const AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
+async function chat(env, req) {
+  if (!env.AI) return json({ error: { message: 'Workers AI is not attached to this Worker. Redeploy the latest relay (it adds the AI binding).' } }, 500)
+  const b = await req.json().catch(() => null); if (!b?.messages) return json({ error: { message: 'bad request' } }, 400)
+  const messages = b.messages.map(m => ({ role: m.role, content: Array.isArray(m.content) ? m.content.filter(x => x.type === 'text').map(x => x.text).join('\n') : String(m.content ?? '') }))
+  try {
+    const r = await env.AI.run(AI_MODEL, { messages, max_tokens: Math.min(b.max_tokens || 2048, 4096) })
+    const text = typeof r.response === 'string' ? r.response : JSON.stringify(r.response ?? '')
+    return json({ id: 'onyx', object: 'chat.completion', model: AI_MODEL, choices: [{ index: 0, message: { role: 'assistant', content: text }, finish_reason: 'stop' }], usage: { prompt_tokens: r.usage?.prompt_tokens || 0, completion_tokens: r.usage?.completion_tokens || 0 } })
+  } catch (e) { const m = String(e.message || e); return json({ error: { message: m } }, /limit|quota|neurons/i.test(m) ? 429 : 502) }
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
     const url = new URL(req.url), parts = url.pathname.split('/').filter(Boolean)
     if (!parts.length) return new Response('ONYX relay is running. Your MCP URL is https://' + url.host + '/mcp/<your ONYX_SECRET>', { headers: { 'content-type': 'text/plain' } })
+    if (parts[0] === 's' && parts[1] && req.method === 'GET') {
+      if (!env.INBOX) return new Response('Not available', { status: 500 })
+      const { item } = await boxCall(env, '/sget', { id: parts[1].replace(/[^a-z0-9]/gi, '') })
+      if (!item) return new Response('This page is no longer shared.', { status: 404, headers: { 'content-type': 'text/plain' } })
+      return new Response(page(item.title, item.markdown, new Date(item.updated).toISOString().slice(0, 10)), { headers: { 'content-type': 'text/html;charset=utf-8', 'cache-control': 'no-cache' } })
+    }
     if (!env.ONYX_SECRET || env.ONYX_SECRET.length < 12) return json({ error: 'Set ONYX_SECRET (12+ characters) in the Worker variables.' }, 500)
     if (parts[1] !== env.ONYX_SECRET) return json({ error: 'Not found' }, 404)
+    if (parts[0] === 'ai' && parts[2] === 'chat') return chat(env, req)
+    if (parts[0] === 'share') {
+      if (!env.INBOX) return json({ error: 'Storage is not attached to this Worker.' }, 500)
+      const b = await req.json().catch(() => null); if (!b) return json({ error: 'bad json' }, 400)
+      if (b.remove) { await boxCall(env, '/sdel', { id: String(b.id) }); return json({ ok: true }) }
+      const md = String(b.markdown || ''); if (md.length > 400000) return json({ error: 'Note is too large to share.' }, 413)
+      const id = /^[a-z0-9]{10,24}$/.test(b.id || '') ? b.id : Array.from(crypto.getRandomValues(new Uint8Array(14)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')
+      await boxCall(env, '/sput', { id, item: { title: String(b.title || 'Note').slice(0, 200), markdown: md, updated: Date.now() } })
+      return json({ id, url: new URL(req.url).origin + '/s/' + id })
+    }
     if (parts[0] === 'mcp') {
       if (req.method === 'GET') return new Response('ONYX MCP endpoint (POST JSON-RPC)', { status: 405, headers: { allow: 'POST', ...CORS } })
       let body; try { body = await req.json() } catch { return json({ error: 'bad json' }, 400) }

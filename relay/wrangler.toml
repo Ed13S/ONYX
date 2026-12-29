@@ -11,3 +11,7 @@ class_name = "Inbox"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Inbox"]
+
+# ONYX's own AI (free daily allowance from Cloudflare). Used at /ai/<secret>.
+[ai]
+binding = "AI"
