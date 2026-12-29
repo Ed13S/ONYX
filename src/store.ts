@@ -23,7 +23,7 @@ const zero = () => ({ input: 0, output: 0, requests: 0, cost: 0 })
 export const defaultSettings = (): Settings => ({
   providers: [newProvider('openrouter'), newProvider('gemini')],
   chain: [], autoSelect: true, freeOnly: false,
-  syncMode: 'local', syncInterval: 30, conflict: 'latest',
+  syncMode: 'local', syncInterval: 15, conflict: 'latest',
   googleClientId: '', driveFolder: 'ONYX',
   usagePeriod: zero(), usageLifetime: zero(), usageWarn: 0, theme: 'dark', autoCorrect: true, autoApply: true, externalAI: false, inboxSeen: [],
 })

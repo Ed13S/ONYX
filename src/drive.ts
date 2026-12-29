@@ -22,17 +22,56 @@ try { const t = JSON.parse(localStorage.getItem('onyx.tok') || 'null'); if (t &&
 export const driveConnected = () => !!token && Date.now() < tokenExp
 
 /** Opens the normal "Sign in with Google" popup. Needs only an OAuth Client ID (no billing). */
-export const signOut = () => { token = ''; tokenExp = 0; try { localStorage.removeItem('onyx.tok') } catch { /* ignore */ } }
+export const signOut = () => { token = ''; tokenExp = 0; longLogin = null; try { localStorage.removeItem('onyx.tok') } catch { /* ignore */ } }
+let relayMcp = ''
+export const setDriveRelay = (u?: string) => { relayMcp = u && /^https:\/\/[^/]+\/mcp\/[^/\s]{12,}$/.test(u.trim()) ? u.trim() : '' }
+const gauthUrl = (p: string) => relayMcp.replace(/\/mcp\//, '/gauth/') + '/' + p
+const setTok = (t: string, secs: number) => { token = t; tokenExp = Date.now() + (secs || 3600) * 1000 - 60000; try { localStorage.setItem('onyx.tok', JSON.stringify({ token, exp: tokenExp })) } catch { /* ignore */ } }
+let longLogin: boolean | null = null
+async function relayAuthReady(): Promise<boolean> {
+  if (!relayMcp) return false
+  if (longLogin !== null) return longLogin
+  try { longLogin = !!(await (await fetch(gauthUrl('status'))).json()).enabled } catch { return false }
+  return longLogin
+}
+/** Quietly gets a fresh Google token from the relay (which holds the long-lived refresh token). No popup. */
+export async function reviveToken(clientId: string): Promise<boolean> {
+  if (driveConnected()) return true
+  if (!clientId || !(await relayAuthReady())) return false
+  try {
+    const r = await fetch(gauthUrl('refresh'), { method: 'POST', body: JSON.stringify({ client_id: clientId }) })
+    if (!r.ok) return false
+    const j = await r.json(); setTok(j.access_token, j.expires_in); return true
+  } catch { return false }
+}
 export async function signIn(clientId: string, interactive = true, external = false, email = false): Promise<void> {
   await loadGIS()
+  const scope = 'https://www.googleapis.com/auth/drive.file' + (external ? ' https://www.googleapis.com/auth/drive.readonly' : '') + (email ? ' https://www.googleapis.com/auth/gmail.send' : '')
+  if (await relayAuthReady()) {
+    await new Promise<void>((res, rej) => {
+      const c = window.google.accounts.oauth2.initCodeClient({
+        client_id: clientId, scope, ux_mode: 'popup',
+        callback: async (r: { code?: string; error?: string }) => {
+          if (r.error || !r.code) return rej(new Error(r.error || 'Sign-in cancelled'))
+          try {
+            const x = await fetch(gauthUrl('code'), { method: 'POST', body: JSON.stringify({ code: r.code, client_id: clientId }) })
+            const j = await x.json(); if (!x.ok) throw new Error(j.error || 'Relay ' + x.status)
+            setTok(j.access_token, j.expires_in); res()
+          } catch (e) { rej(e as Error) }
+        },
+        error_callback: (e: { type?: string }) => rej(new Error(e.type || 'Sign-in cancelled')),
+      })
+      c.requestCode()
+    }); return
+  }
   await new Promise<void>((res, rej) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: 'https://www.googleapis.com/auth/drive.file' + (external ? ' https://www.googleapis.com/auth/drive.readonly' : '') + (email ? ' https://www.googleapis.com/auth/gmail.send' : ''),
+      scope,
       prompt: interactive ? 'select_account' : '',
       callback: (r: { access_token?: string; expires_in?: number; error?: string }) => {
         if (r.error || !r.access_token) return rej(new Error(r.error || 'Sign-in cancelled'))
-        token = r.access_token; tokenExp = Date.now() + (r.expires_in || 3600) * 1000 - 60000; try { localStorage.setItem('onyx.tok', JSON.stringify({ token, exp: tokenExp })) } catch { /* ignore */ } res()
+        setTok(r.access_token, r.expires_in || 3600); res()
       },
       error_callback: (e: { type?: string }) => rej(new Error(e.type || 'Sign-in cancelled')),
     })
@@ -40,11 +79,16 @@ export async function signIn(clientId: string, interactive = true, external = fa
   })
 }
 
-const api = async (url: string, init: RequestInit = {}) => {
+let clientIdForRetry = ''
+const api = async (url: string, init: RequestInit = {}, retried = false): Promise<Response> => {
   const r = await fetch(url, { ...init, headers: { ...(init.headers || {}), authorization: 'Bearer ' + token } })
+  if (r.status === 401 && !retried) { token = ''; tokenExp = 0; if (await reviveToken(clientIdForRetry)) return api(url, init, true) }
   if (!r.ok) throw new Error('Drive ' + r.status)
   return r
 }
+// remembered between syncs so a sync is usually ONE small request (is the Drive copy still what I last saw?)
+const cache: { key: string; folder: string; fileId: string; md5: string; hash: string } = { key: '', folder: '', fileId: '', md5: '', hash: '' }
+const hashOf = (v: Vault) => { const s = JSON.stringify({ n: v.notes, m: v.maps, d: v.deleted }); let h = 5381; for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0; return s.length + ':' + h }
 
 async function findOrCreateFolder(name: string, parent?: string): Promise<string> {
   const q = encodeURIComponent(`name='${name.replace(/'/g, "\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false` + (parent ? ` and '${parent}' in parents` : ''))
@@ -63,14 +107,15 @@ async function findNamed(folder: string, name: string): Promise<string | null> {
   return j.files?.[0]?.id || null
 }
 
-async function upload(folder: string, fileId: string | null, data: string, name = 'onyx-vault.json', mime = 'application/json') {
+async function upload(folder: string, fileId: string | null, data: string, name = 'onyx-vault.json', mime = 'application/json'): Promise<{ id: string; md5: string }> {
   const boundary = 'onyx' + Math.random().toString(36).slice(2)
   const meta = fileId ? {} : { name, parents: [folder] }
   const body = `--${boundary}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--${boundary}\r\nContent-Type: ${mime}\r\n\r\n${data}\r\n--${boundary}--`
   const url = fileId
-    ? `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart`
-    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart'
-  await api(url, { method: fileId ? 'PATCH' : 'POST', headers: { 'content-type': 'multipart/related; boundary=' + boundary }, body })
+    ? `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=multipart&fields=id,md5Checksum`
+    : 'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,md5Checksum'
+  const r = await api(url, { method: fileId ? 'PATCH' : 'POST', headers: { 'content-type': 'multipart/related; boundary=' + boundary }, body })
+  const j = await r.json().catch(() => ({})); return { id: j.id || fileId || '', md5: j.md5Checksum || '' }
 }
 
 export interface Conflict { id: string; mine: Note; theirs: Note }
@@ -101,19 +146,35 @@ export function merge(local: Vault, remote: Vault, mode: 'latest' | 'diff', last
 }
 
 export async function syncVault(local: Vault, folderName: string, mode: 'latest' | 'diff', lastSync: number, clientId: string, external = false, seen: string[] = []): Promise<SyncResult> {
-  if (!driveConnected()) await signIn(clientId, false, external)
-  const folder = await findOrCreateFolder(folderName || 'ONYX')
-  const fileId = await findNamed(folder, 'onyx-vault.json')
+  clientIdForRetry = clientId
+  if (!driveConnected() && !(await reviveToken(clientId))) await signIn(clientId, false, external)
+  const key = (folderName || 'ONYX') + '|' + clientId
+  if (cache.key !== key) Object.assign(cache, { key, folder: '', fileId: '', md5: '', hash: '' })
+  const noInbox = !external
+  try { return await doSync() } catch (e) { if (cache.fileId && /Drive 404/.test((e as Error).message)) { Object.assign(cache, { folder: '', fileId: '', md5: '', hash: '' }); return doSync() } throw e }
+  async function doSync(): Promise<SyncResult> {
+  const folder = cache.folder || (cache.folder = await findOrCreateFolder(folderName || 'ONYX'))
+  const fileId = cache.fileId || (cache.fileId = (await findNamed(folder, 'onyx-vault.json')) || '')
   let merged = local, conflicts: Conflict[] = []
+  const lh = hashOf(local); let same = false
   if (fileId) {
-    const remote: Vault = await (await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`)).json()
-    const m = merge(local, remote, mode, lastSync)
-    merged = m.vault; conflicts = m.conflicts
+    const md5 = (await (await api(`https://www.googleapis.com/drive/v3/files/${fileId}?fields=md5Checksum`)).json()).md5Checksum || ''
+    same = !!md5 && md5 === cache.md5 && lh === cache.hash
+    if (same && noInbox) return { vault: local, conflicts: [], changed: false, inbox: [] }
+    if (!(md5 && md5 === cache.md5)) {
+      const remote: Vault = await (await api(`https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`)).json()
+      const m = merge(local, remote, mode, lastSync)
+      merged = m.vault; conflicts = m.conflicts
+    }
   }
-  await upload(folder, fileId, JSON.stringify(merged))
+  if (!same) {
+    const up = await upload(folder, fileId || null, JSON.stringify(merged))
+    cache.fileId = up.id; cache.md5 = up.md5; cache.hash = hashOf(merged)
+  }
   let inbox: InboxItem[] = []
   if (external) { try { inbox = await pullInbox(folder, seen) } catch { /* inbox is best-effort */ } }
   return { vault: merged, conflicts, changed: JSON.stringify(merged.notes) !== JSON.stringify(local.notes), inbox }
+  }
 }
 
 export const AGENTS_MD = `# ONYX: instructions for AI assistants

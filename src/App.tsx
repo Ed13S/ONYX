@@ -6,7 +6,7 @@ import {
 import type { Block, Card, MindMap, Note, Settings, Vault } from './types'
 import { block, firstHeading, loadSettings, loadVault, markSetupDone, noteText, pushHistory, saveSettings, saveVault, seedMap, setupDone, textToBlocks, uid } from './store'
 import { addUsage, ask as askProviders, aiReady, parseJSON, type Msg } from './ai'
-import { driveConnected, merge, sendEmail, signIn, syncVault, type Conflict, type InboxItem } from './drive'
+import { driveConnected, reviveToken, setDriveRelay, merge, sendEmail, signIn, syncVault, type Conflict, type InboxItem } from './drive'
 import { Editor, type Placement } from './Editor'
 import { MapCanvas } from './MindMap'
 import { QuizMode } from './Quiz'
@@ -475,7 +475,8 @@ export default function App() {
     const cid = ENV_CLIENT_ID || s.googleClientId; if (!cid) return setStatus('Setup needed')
     syncing.current = true; setStatus('Syncing')
     try {
-      if (!driveConnected()) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid, false, s.externalAI) }
+      setDriveRelay(s.relayUrl)
+      if (!driveConnected() && !(await reviveToken(cid))) { if (!interactive) { setStatus('Reconnect'); return } await signIn(cid, false, s.externalAI) }
       const r = await syncVault(vaultRef.current, s.driveFolder, s.conflict, lastSync.current, cid, s.externalAI, s.inboxSeen)
       lastSync.current = Date.now()
       if (r.changed) setVault(merge(vaultRef.current, r.vault, 'latest', 0).vault)
@@ -492,9 +493,10 @@ export default function App() {
   }, [])
   useEffect(() => {
     if (settings.syncMode !== 'drive') { setStatus('Saved'); return }
-    const t = setTimeout(() => runSync(false), 2500)
+    const t = setTimeout(() => runSync(false), 1200)
     return () => clearTimeout(t)
   }, [vault, settings.syncMode])
+  useEffect(() => { const f = () => { if (!document.hidden && settingsRef.current.syncMode === 'drive') runSync(false) }; document.addEventListener('visibilitychange', f); addEventListener('focus', f); return () => { document.removeEventListener('visibilitychange', f); removeEventListener('focus', f) } }, [])
   useEffect(() => {
     if (settings.syncMode !== 'drive' || !settings.syncInterval) return
     const t = setInterval(() => runSync(false), settings.syncInterval * 1000)

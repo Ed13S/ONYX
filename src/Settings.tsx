@@ -199,6 +199,7 @@ function RelayPanel({ s, onChange }: { s: Settings; onChange: (s: Settings) => v
           const id = 'p' + Math.random().toString(36).slice(2, 8)
           onChange({ ...s, providers: [{ id, kind: 'custom', name: 'ONYX Cloud AI', apiKey: '', baseUrl: url, model: CLOUD_MODEL, enabled: true }, ...s.providers], chain: [id, ...s.chain] }); setMsg('Added ONYX Cloud AI as your first AI. If you set up the relay before today, redeploy it from GitHub so it gets the AI feature.')
         }}>Use my relay as an AI provider</button></div></li>
+      <li>Optional, <b>stay signed in to Google for months</b> (no more “Reconnect”): in Google Cloud Console, <b>APIs &amp; Services → Credentials</b>, open your Web client and copy its <b>Client secret</b>. In the Worker add a secret named <code>GOOGLE_CLIENT_SECRET</code> with that value. Then <b>OAuth consent screen → Publish app</b> (set it to “In production”; otherwise Google signs you out every 7 days). Sign in to Google once more in ONYX afterwards.</li>
       <li>Add the same address in your AI: <b>Claude.ai</b> → Settings → Connectors → Add custom connector. <b>ChatGPT</b> → Settings → Connectors → Developer mode → Add. No sign-in needed.</li>
       <li>Ask: “Use ONYX to make notes on transistors as switches.” Drafts appear here within about 15 seconds while ONYX is open.</li>
     </ol>

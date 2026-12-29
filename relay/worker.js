@@ -31,6 +31,8 @@ export class Inbox {
     if (p === '/sput') { await this.st.put('s:' + b.id, b.item); return Response.json({ ok: true }) }
     if (p === '/sget') return Response.json({ item: (await this.st.get('s:' + b.id)) || null })
     if (p === '/sdel') { await this.st.delete('s:' + b.id); return Response.json({ ok: true }) }
+    if (p === '/gget') return Response.json({ v: (await this.st.get('g:rt')) || null })
+    if (p === '/gput') { await this.st.put('g:rt', b.v); return Response.json({ ok: true }) }
     if (p === '/del') { await this.st.delete(b.ids || []); return Response.json({ ok: true }) }
     const m = await this.st.list({ prefix: 'n:', limit: 30 }); return Response.json({ items: [...m].map(([id, v]) => ({ id, ...v })) })
   }
@@ -116,6 +118,23 @@ async function chat(env, req) {
   } catch (e) { const m = String(e.message || e); return json({ error: { message: m } }, /limit|quota|neurons/i.test(m) ? 429 : 502) }
 }
 
+// ---- keeps you signed in to Google: the Worker holds the refresh token and hands ONYX fresh 1-hour tokens
+async function gauth(env, parts, req) {
+  const enabled = !!env.GOOGLE_CLIENT_SECRET
+  if (parts[2] === 'status') return json({ enabled, have: enabled && !!(await boxCall(env, '/gget', {})).v })
+  if (!enabled) return json({ error: 'Add GOOGLE_CLIENT_SECRET to the Worker secrets.' }, 501)
+  const b = await req.json().catch(() => ({})), cid = String(b.client_id || '')
+  const form = parts[2] === 'code'
+    ? { code: String(b.code || ''), redirect_uri: 'postmessage', grant_type: 'authorization_code' }
+    : { refresh_token: (await boxCall(env, '/gget', {})).v || '', grant_type: 'refresh_token' }
+  if (parts[2] === 'refresh' && !form.refresh_token) return json({ error: 'not signed in' }, 401)
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ ...form, client_id: cid, client_secret: env.GOOGLE_CLIENT_SECRET }) })
+  const j = await r.json()
+  if (!r.ok) return json({ error: j.error_description || j.error || 'Google refused' }, r.status === 400 ? 401 : 502)
+  if (j.refresh_token) await boxCall(env, '/gput', { v: j.refresh_token })
+  return json({ access_token: j.access_token, expires_in: j.expires_in })
+}
+
 export default {
   async fetch(req, env) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS })
@@ -129,6 +148,7 @@ export default {
     }
     if (!env.ONYX_SECRET || env.ONYX_SECRET.length < 12) return json({ error: 'Set ONYX_SECRET (12+ characters) in the Worker variables.' }, 500)
     if (parts[1] !== env.ONYX_SECRET) return json({ error: 'Not found' }, 404)
+    if (parts[0] === 'gauth') return gauth(env, parts, req)
     if (parts[0] === 'ai' && parts[2] === 'chat') return chat(env, req)
     if (parts[0] === 'share') {
       if (!env.INBOX) return json({ error: 'Storage is not attached to this Worker.' }, 500)
