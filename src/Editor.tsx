@@ -32,6 +32,7 @@ interface Props {
 }
 
 type Kind = BlockType | 'inline' | 'aidiagram' | 'media' | 'aisim' | 'photo'
+export const SLASH_LIST = () => TYPES.map(t => [`/${t.label.toLowerCase()}`, t.hint] as [string, string])
 const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: string }[] = [
   { type: 'p', label: 'Text', hint: 'Plain paragraph', icon: <AlignLeft size={16} />, kw: 'text paragraph' },
   { type: 'h1', label: 'Heading', hint: 'Big section title', icon: <Heading1 size={16} />, kw: 'heading title h1' },

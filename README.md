@@ -6,6 +6,9 @@ A study vault that lives in your browser: block-based notes, a visual equation e
 
 You can install it like an app: on iPad or iPhone use Share → Add to Home Screen, on Android, Windows and Mac use the Install button in your browser.
 
+## User manual
+Open it inside ONYX: Help, then "Open the full user manual" (or ⌘/Ctrl+K and type "manual").
+
 ## What you can do
 
 - **Write notes in blocks.** Click and type. Type `/` on an empty line to add equations, dropdowns, note links, files or mind maps. Shortcuts: `# `, `## `, `- `, `[] `, `> `. Right-click any block for options, and drag or paste files in.

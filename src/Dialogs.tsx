@@ -4,6 +4,7 @@ import type { Block, Note, Vault } from './types'
 import { block, blocksToText, noteToMarkdown, textToBlocks } from './store'
 import type { Conflict } from './drive'
 import { Modal } from './ui'
+import { Md } from './Md'
 import { publishShare, shareUrl, unshare, validRelay } from './relay'
 
 const save = (name: string, text: string, type = 'text/markdown') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
@@ -37,7 +38,17 @@ export function ShareDialog({ note, vault, relayUrl, onShared, onClose }: { note
     {opts.map(o => <button key={o.t} className="choice row" onClick={o.go}><span className="ic">{o.icon}</span><span><b>{o.t}</b><small>{o.d}</small></span></button>)}</Modal>
 }
 
-export function HelpDialog({ onClose }: { onClose: () => void }) {
+export function ManualDialog({ onClose }: { onClose: () => void }) {
+  const [t, setT] = useState(''), [q, setQ] = useState('')
+  useEffect(() => { fetch('./manual.md').then(r => r.text()).then(setT).catch(() => setT('The manual could not be loaded. It is also at github.com/Ed13S/ONYX (public/manual.md).')) }, [])
+  const secs = useMemo(() => t.split(/\n(?=## )/), [t]), shown = q.trim() ? secs.filter(s => s.toLowerCase().includes(q.toLowerCase())) : secs
+  return <Modal title="User manual" onClose={onClose} wide>
+    <input autoFocus placeholder="Search the manual…" value={q} onChange={e => setQ(e.target.value)} style={{ width: '100%', marginBottom: 10 }} />
+    <div style={{ maxHeight: '64vh', overflow: 'auto' }}>{shown.length ? <Md text={shown.join('\n\n')} /> : <p className="muted">Nothing matches “{q}”.</p>}</div>
+  </Modal>
+}
+
+export function HelpDialog({ onClose, onManual }: { onClose: () => void; onManual?: () => void }) {
   const items: [string, string][] = [
     ['Write', 'Click and type. Press / on an empty line for equations, dropdowns, links, files and a mind map. # + space makes a heading.'],
     ['Equations', 'Add an equation block, click it, then pick fractions, powers, roots, matrices and symbols from the bar. You can also type on the touch keyboard.'],
@@ -46,7 +57,7 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
     ['Study', 'The right panel teaches from your note, builds flashcards, summaries and a listenable podcast. Add an AI key in Settings for full answers.'],
     ['Everywhere', 'Right-click blocks, notes in the sidebar and the map for options. ⌘/Ctrl+K opens the command palette, ⌘/Ctrl+P switches notes.'],
   ]
-  return <Modal title="How ONYX works" onClose={onClose}><div className="help">{items.map(([h, t]) => <div key={h}><b>{h}</b><p>{t}</p></div>)}</div></Modal>
+  return <Modal title="How ONYX works" onClose={onClose}>{onManual && <button className="btn primary" style={{ marginBottom: 10 }} onClick={onManual}>Open the full user manual</button>}<div className="help">{items.map(([h, t]) => <div key={h}><b>{h}</b><p>{t}</p></div>)}</div></Modal>
 }
 
 interface Cmd { label: string; hint?: string; run: () => void; group: string }

@@ -18,7 +18,7 @@ import { PhotoNotes } from './PhotoNotes'
 import { readImages } from './vision'
 import { WritingFixDialog } from './WritingFix'
 import { snapshot, versionsOf } from './versions'
-import { ConflictDialog, HelpDialog, Palette, ShareDialog } from './Dialogs'
+import { ConflictDialog, HelpDialog, ManualDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './DiagramDialog'
 import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
@@ -69,7 +69,7 @@ export default function App() {
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline' | 'history' | 'writefix'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline' | 'history' | 'writefix' | 'manual'>(null)
   const [fixBlock, setFixBlock] = useState<string | undefined>()
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
@@ -584,6 +584,7 @@ export default function App() {
     { group: 'App', label: 'Settings', run: () => setModal('settings') },
     { group: 'App', label: 'AI keys and models', run: () => setModal('settings') },
     { group: 'App', label: 'Run setup again', run: () => setSetup(true) },
+    { group: 'App', label: 'User manual (searchable)', run: () => setModal('manual') },
     { group: 'App', label: 'How ONYX works', run: () => setModal('help') },
   ], [note.id, vault])
 
@@ -731,7 +732,8 @@ export default function App() {
       {modal === 'share' && <ShareDialog note={note} vault={vault} relayUrl={settings.relayUrl} onShared={id => patchNote(note.id, () => ({ shareId: id }), false)} onClose={() => setModal(null)} />}
       {modal === 'history' && <HistoryDialog note={note} onClose={() => setModal(null)} onRestore={(title, blocks) => { snapshot(note, true); patchNote(note.id, () => ({ title, blocks })); notify('Restored an earlier version. The version you replaced is in History too.') }} />}
       {modal === 'writefix' && <WritingFixDialog blocks={note.blocks} blockId={fixBlock} ask={askAI} onClose={() => setModal(null)} onApply={map => { snapshot(note, true); patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, ...(map.has(b.id + 'text') ? { text: map.get(b.id + 'text')! } : {}), ...(map.has(b.id + 'body') ? { body: map.get(b.id + 'body')! } : {}) })) })); notify(`Applied ${map.size} ${map.size === 1 ? 'change' : 'changes'}.`, { label: 'History', run: () => setModal('history') }) }} />}
-      {modal === 'help' && <HelpDialog onClose={() => setModal(null)} />}
+      {modal === 'help' && <HelpDialog onClose={() => setModal(null)} onManual={() => setModal('manual')} />}
+      {modal === 'manual' && <ManualDialog onClose={() => setModal(null)} />}
       {moveId && (() => {
         const mv = vault.notes.find(n => n.id === moveId)!, bad = new Set<string>([moveId])
         for (let ch = true; ch;) { ch = false; for (const n of vault.notes) if (n.parentId && bad.has(n.parentId) && !bad.has(n.id)) { bad.add(n.id); ch = true } }

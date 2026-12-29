@@ -115,7 +115,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
           <U u={s.usagePeriod} title="Current period" extra={<div className="row-between"><label className="field inline"><span>Warn after</span><input type="number" min={0} value={s.usageWarn} onChange={e => onChange({ ...s, usageWarn: +e.target.value })} /><span>requests</span></label><button className="btn" onClick={onResetPeriod}>Reset period</button></div>} />
           <U u={s.usageLifetime} title="Lifetime" />
         </>}
-        {tab === 'keys' && <div className="keys">{[['⌘/Ctrl + K', 'Command palette'], ['⌘/Ctrl + P', 'Quick switcher'], ['/', 'Insert a block (on an empty line)'], ['# ␣  ## ␣  - ␣  [] ␣  > ␣', 'Heading, subheading, bullet, to-do, callout'], ['Tab / Enter (map)', 'New branch / sibling'], ['Double-click (map)', 'Rename a node or add one'], ['Right-click', 'Menu for blocks, notes and the map']].map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+        {tab === 'keys' && <div className="keys">{[['⌘/Ctrl + K', 'Command palette'], ['⌘/Ctrl + P', 'Quick switcher'], ['/', 'Insert a block (on an empty line)'], ['# ␣  ## ␣  - ␣  [] ␣  > ␣', 'Heading, subheading, bullet, to-do, callout'], ['Tab / Enter (map)', 'New branch / sibling'], ['Double-click (map)', 'Rename a node or add one'], ['Right-click', 'Menu for blocks, notes and the map'], ['Drag across blocks', 'Pick whole blocks (⌘/Ctrl+C copy, X cut, Delete)'], ['⌘/Ctrl + A twice', 'Pick every block'], ...SLASH_LIST().map(([k, v]) => [k + '  (type / first)', v])].map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
       </div>
     </Modal>
   )
@@ -123,6 +123,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
 import { SKILL_TEXT } from './pack'
+import { SLASH_LIST } from './Editor'
 import { testRelay, validRelay, aiUrl, CLOUD_MODEL } from './relay'
 import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
