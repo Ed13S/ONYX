@@ -20,6 +20,7 @@ import { WritingFixDialog } from './WritingFix'
 import { snapshot, versionsOf } from './versions'
 import { ConflictDialog, HelpDialog, ManualDialog, Palette, ShareDialog } from './Dialogs'
 import { DiagramDialog, NewMapDialog } from './DiagramDialog'
+import { placeBlocks, type SimItem } from './store'
 import { genMindmap, genTopic, genIcon, genSim, genSvg, tweakSim, writePage, type PageJob } from './diagram'
 import { putFile } from './attachments'
 import { readInbox } from './inbox'
@@ -320,9 +321,9 @@ export default function App() {
     setView('note'); notify('Diagram added to your note.')
   }
 
-  const insertSim = (html: string | string[], noteId = activeIdRef.current) => {
-    const list = Array.isArray(html) ? html : [html]
-    patchNote(noteId, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...list.map(h => block('sim', h)), block('p', '')] }))
+  const insertSim = (html: SimItem | SimItem[], noteId = activeIdRef.current) => {
+    const list = (Array.isArray(html) ? html : [html]).map(h => typeof h === 'string' ? { html: h, after: undefined as string | undefined } : h)
+    patchNote(noteId, n => ({ blocks: placeBlocks(n.blocks, list.map(h => ({ block: block('sim', h.html), after: h.after }))) }))
     setView('note'); notify(list.length > 1 ? `${list.length} simulations added to your note.` : 'Simulation added to your note.')
   }
   const [diagKind, setDiagKind] = useState<'sim' | undefined>()

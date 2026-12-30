@@ -3,7 +3,7 @@ import { Download, Loader2, Network, Sparkles, Workflow, Image as Img, Play, Wre
 import type { MindMap, Note } from './types'
 import { Modal } from './ui'
 import { noteText } from './store'
-import { genFlow, genMindmap, genSim, genSvg } from './diagram'
+import { genFlow, genMindmap, genSim, genSvg, planSims } from './diagram'
 import { Sim } from './Sim'
 import { aiReady } from './ai'
 import type { Ask } from './Studio'
@@ -12,25 +12,33 @@ import type { Settings } from './types'
 type Kind = 'mind' | 'flow' | 'svg' | 'topic' | 'sim' | 'tool'
 
 export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onSim, onTopic, openSettings, initial }: {
-  note: Note; settings: Settings; ask: Ask; onClose: () => void; onMap: (m: MindMap) => void; onSvg: (svg: string, name: string) => void; onSim: (html: string) => void; initial?: Kind; onTopic: (topic: string, ctx: string) => Promise<void>; openSettings: () => void
+  note: Note; settings: Settings; ask: Ask; onClose: () => void; onMap: (m: MindMap) => void; onSvg: (svg: string, name: string) => void; onSim: (items: { html: string; after?: string }[]) => void; initial?: Kind; onTopic: (topic: string, ctx: string) => Promise<void>; openSettings: () => void
 }) {
   const [kind, setKind] = useState<Kind>(initial || 'svg')
   const [topic, setTopic] = useState(note.title && note.title !== 'Untitled' ? note.title : '')
   const [useNote, setUseNote] = useState(true)
-  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [svg, setSvg] = useState(''), [html, setHtml] = useState('')
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(''), [svg, setSvg] = useState(''), [sims, setSims] = useState<{ html: string; after?: string; title?: string }[]>([]), [count, setCount] = useState(1), [prog, setProg] = useState('')
   const ready = aiReady(settings)
 
   const go = async () => {
-    setBusy(true); setErr(''); setSvg(''); setHtml('')
+    setBusy(true); setErr(''); setSvg(''); setSims([])
     const ctx = useNote ? noteText(note) : ''
     try {
-      if (kind === 'sim' || kind === 'tool') setHtml(await genSim(ask, topic, kind === 'tool' ? '' : ctx, kind === 'tool'))
+      if (kind === 'tool') setSims([{ html: await genSim(ask, topic, '', true) }])
+      else if (kind === 'sim') {
+        setProg('Planning…'); const plan = await planSims(ask, topic, ctx, count), got: typeof sims = []
+        for (let i = 0; i < plan.length; i++) {
+          setProg(`Building ${i + 1} of ${plan.length}: ${plan[i].title}…`)
+          try { got.push({ html: await genSim(ask, `${plan[i].title}. ${plan[i].brief}`, ctx), after: plan[i].after, title: plan[i].title }); setSims([...got]) } catch (e) { if (!got.length && i === plan.length - 1) throw e }
+        }
+        if (!got.length) throw new Error('The AI did not return a working simulation. Try a simpler description.')
+      }
       else if (kind === 'svg') setSvg(await genSvg(ask, topic, ctx))
       else if (kind === 'topic') { await onTopic(topic, ctx); onClose() }
       else if (kind === 'mind') { onMap(await genMindmap(ask, topic, ctx, useNote ? note.id : undefined)); onClose() }
       else { onMap(await genFlow(ask, topic, ctx)); onClose() }
     } catch (e) { setErr((e as Error).message.replace('NO_PROVIDER', 'Add an AI key first.')) }
-    setBusy(false)
+    setBusy(false); setProg('')
   }
   const opts: { k: Kind; icon: React.ReactNode; t: string; d: string }[] = [
     { k: 'svg', icon: <Img size={18} />, t: 'Illustration', d: 'A labelled drawing, like a circuit or cycle' },
@@ -47,15 +55,17 @@ export function DiagramDialog({ note, settings, ask, onClose, onMap, onSvg, onSi
       <label className="field"><span>What should it show?</span><input autoFocus value={topic} placeholder="e.g. How a transistor works as a switch" onChange={e => setTopic(e.target.value)} onKeyDown={e => e.key === 'Enter' && topic.trim() && ready && go()} /></label>
       <label className="check"><input type="checkbox" checked={useNote} onChange={e => setUseNote(e.target.checked)} /> Use this note as source material</label>
       {err && <p className="bad">{err}</p>}
-      {html && <Sim html={html} compact />}
+      {kind === 'sim' && <label className="field"><span>How many?</span><select value={count} onChange={e => setCount(+e.target.value)}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select><small className="muted">With more than one, the AI plans a different idea for each and puts each under the matching heading.</small></label>}
+      {busy && prog && <p className="muted">{prog}</p>}
+      {sims.map((s, i) => <div key={i}>{s.title && <b>{s.title}</b>}<Sim html={s.html} compact /></div>)}
       {svg && <figure className="svgfig big"><div dangerouslySetInnerHTML={{ __html: svg }} /></figure>}
       <div className="rate">
-        {html && <button onClick={() => { onSim(html); onClose() }} className="primary">Add to note</button>}
+        {sims.length > 0 && <button onClick={() => { onSim(sims); onClose() }} className="primary">{sims.length > 1 ? `Add all ${sims.length} to note` : 'Add to note'}</button>}
         {svg && <>
           <button onClick={() => { onSvg(svg, topic || 'diagram'); onClose() }} className="primary">Add to note</button>
           <button onClick={() => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' })); a.download = (topic || 'diagram') + '.svg'; a.click() }}><Download size={14} /> SVG</button>
         </>}
-        <button className={svg || html ? '' : 'primary'} disabled={busy || !topic.trim() || !ready} onClick={go}>{busy ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />} {svg || html ? 'Try again' : 'Generate'}</button>
+        <button className={svg || sims.length ? '' : 'primary'} disabled={busy || !topic.trim() || !ready} onClick={go}>{busy ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />} {svg || sims.length ? 'Try again' : 'Generate'}</button>
       </div>
     </Modal>
   )

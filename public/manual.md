@@ -75,3 +75,8 @@ Settings, Outside AI. The relay lets Claude.ai or ChatGPT write notes straight i
 
 ## Mac app note
 The Mac app isn't signed by Apple. After installing, run this once in Terminal: `xattr -cr /Applications/ONYX.app`.
+
+## Simulations
+- **Make several at once:** palette, "AI simulation or animation". Choose how many (1 to 5). The AI plans a different idea for each, builds it, checks its own work, and puts each under the heading it belongs to.
+- **Circuits** are drawn by a built-in helper, so parts sit on the wire and charge flows through them.
+- **Any AI website:** the ONYX skill (Settings, Outside AI) tells the AI to write simulations in place inside its notes. Paste the result anywhere in ONYX and each simulation lands where the AI meant it.

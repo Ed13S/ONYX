@@ -117,21 +117,51 @@ export function extractHtml(text: string): string | null {
 }
 const CSP = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0}</style>`
 /** The document the iframe loads: no network, no storage, no navigation, just the simulation. */
+import { OX_LIB } from './oxlib'
 export const simDoc = (html: string, data: Record<string, unknown> = {}) => {
   // window.onyx.get / set let a mini-tool remember its state in its block (saved with the note)
   const bridge = `<script>(function(){var D=${JSON.stringify(data).replace(/</g, '\\u003c')};window.onyx={get:function(k,d){return k in D?D[k]:d},set:function(k,v){D[k]=v;parent.postMessage({onyx:1,k:k,v:v},'*')}}})()</script>`
-  const head = CSP + bridge
+  const head = CSP + bridge + '<script>' + OX_LIB + '</script>'
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, m => m + head) : html.replace(/<html[^>]*>/i, m => m + '<head>' + head + '</head>')
 }
 
-const SIM_RULES = 'Reply with ONLY one complete HTML document. Rules: vanilla JavaScript with <canvas> or inline SVG; NO external resources of any kind (no CDN, fonts, images, fetch); width 100% and responsive down to 360px; touch friendly (pointer events, large sliders); dark theme (background #161617, text #ececef, accent #7c8cff, font system-ui); a <title>; labelled controls (sliders for the key variables, Play/Pause and Reset buttons); live numeric readouts with units; show the governing formula; animate with requestAnimationFrame and stop when paused; scientifically accurate; compact (under 200 lines).'
-export async function genSim(ask: Ask, what: string, context: string, tool = false): Promise<string> {
-  const r = await ask(tool ? 'You build small, genuinely useful study TOOLS as one web page (a calculator, timer, tracker, planner, converter, checklist, flashcard drill…). Keep what the user types/ticks between visits with window.onyx.get(key, defaultValue) (synchronous) and window.onyx.set(key, jsonValue). ' + SIM_RULES : 'You build small interactive educational simulations and animations that make a concept click for students. ' + SIM_RULES,
+const SIM_RULES = [
+  'Reply with ONLY one complete HTML document (no commentary).',
+  'BUILD: vanilla JavaScript with <canvas> or inline SVG; NO external resources (no CDN, fonts, images, fetch); responsive from 360px wide; touch friendly (pointer events, large sliders); dark theme (background #161617, text #ececef, accent #7c8cff, system-ui); a <title>; the picture at the top and the controls directly below it so both are visible without scrolling (canvas no taller than about 360px); labelled sliders for the key variables, Play/Pause and Reset; live numeric readouts WITH UNITS; the governing formula shown with the live numbers substituted in; animate with requestAnimationFrame and stop when paused.',
+  'TEXT: every visible word and symbol must be plain text or Unicode (Ω, ², ₁, √, ×, →, ±, °). NEVER write LaTeX: no $ signs, no backslashes, no \\frac, \\text or \\Omega.',
+  'CIRCUITS: a helper is already loaded as window.OX. NEVER hand-draw a circuit. Call OX.loop(ctx, {x, y, w, h, t: performance.now()/1000, flow: pixelsPerSecond (negative reverses; make it proportional to the current), parts: [{side: "top"|"right"|"bottom"|"left", pos: 0..1 along that side, type: "battery"|"resistor"|"bulb"|"switch"|"led"|"capacitor"|"ammeter"|"voltmeter", label: "text (use \\n for 2 lines)", state: {brightness: 0..1, closed: true|false, color: "#ff5555", cells: 1}}]}) every frame after ctx.clearRect. It draws the wire with a break at each part, draws each part ON the wire, and moves charge round the loop (conventional current flows clockwise from the battery +). Leave at least 110px free on the left and right of the loop for labels. Bulb/LED brightness must come from the real power (P = I²R or V·I) scaled to 0..1. For parallel branches or anything OX.loop cannot do, draw straight wires that meet the components\' terminals exactly.',
+  'ACCURACY: the physics must be right and the numbers must come from the real formula using the slider values. Every moving or glowing thing must respond to the sliders. Label every part. Nothing may overlap or run off the canvas. Keep code under 250 lines.',
+].join(' ')
+const REVIEW = 'You are a strict physics teacher and QA tester. Read this single-file simulation. Find every problem: wrong physics or formulas, components drawn off the wire or wires passing through parts, overlapping or clipped labels, any LaTeX or $ or backslash text, sliders that do not change the picture, readouts without units, anything that would throw an error or run off a 360px screen. Then reply with the COMPLETE corrected HTML document only (same rules: no external resources, plain Unicode text, use OX.loop for circuits). If it is already correct, return it unchanged.'
+
+export async function genSim(ask: Ask, what: string, context: string, tool = false, review = !tool): Promise<string> {
+  const r = await ask(tool ? 'You build small, genuinely useful study TOOLS as one web page (a calculator, timer, tracker, planner, converter, checklist, flashcard drill…). Keep what the user types/ticks between visits with window.onyx.get(key, defaultValue) (synchronous) and window.onyx.set(key, jsonValue). ' + SIM_RULES : 'You build interactive educational simulations and animations that make a concept click for students. ' + SIM_RULES,
     [{ role: 'user', content: `${tool ? 'Build this tool' : 'Build an interactive simulation or animation of'}: ${what}${context ? `\n\nThe student's notes (match their level and terms):\n${context.slice(0, 4000)}` : ''}` }])
-  const html = extractHtml(r.text)
+  let html = extractHtml(r.text)
   if (!html) throw new Error('The AI did not return a working simulation. Try a simpler description.')
   if (!/<\/html>/i.test(html)) throw new Error('The simulation was cut off (the AI hit its length limit). Try a simpler description or a stronger model.')
+  if (review) {
+    try { const r2 = await ask(REVIEW + ' ' + SIM_RULES, [{ role: 'user', content: html }]), fixed = extractHtml(r2.text); if (fixed && /<\/html>/i.test(fixed)) html = fixed } catch { /* keep the first version */ }
+  }
   return html
+}
+export interface SimPlan { title: string; brief: string; after: string }
+/** Decides what N different visuals to make and where in the note each belongs. */
+export async function planSims(ask: Ask, request: string, context: string, n: number): Promise<SimPlan[]> {
+  const j = await askJSON<{ items: SimPlan[] }>(ask, `You plan teaching visuals for a student's note. Reply with ONLY JSON: {"items":[{"title":"short title","brief":"exactly what the simulation shows and which sliders it has, one or two sentences","after":"the exact text of the heading in the note it belongs under, or \\"\\" if none fits"}]}. Make exactly ${n} DIFFERENT items that each teach a different idea from the request, easy to hard.`,
+    [{ role: 'user', content: `Request: ${request}\n\nThe note:\n${context.slice(0, 5000)}` }], x => !!x?.items?.length)
+  const items = (j?.items || []).slice(0, n).map(x => ({ title: String(x.title || request), brief: String(x.brief || request), after: String(x.after || '') }))
+  return items.length ? items : [{ title: request, brief: request, after: '' }]
+}
+/** Pulls every simulation out of an AI reply, with the "@@AFTER: heading" line written just above it (if any). */
+export function extractSims(text: string): { html: string; after?: string }[] {
+  const out: { html: string; after?: string }[] = []; let last = 0
+  for (const m of text.matchAll(/```(?:html|onyx-sim)\s*\n([\s\S]*?)```/gi)) {
+    const h = extractHtml('```html\n' + m[1] + '\n```'); if (!h) continue
+    const before = text.slice(last, m.index), a = before.match(/@@AFTER:\s*(.+)\s*$/m); last = (m.index || 0) + m[0].length
+    out.push({ html: h, after: a ? a[1].trim() : undefined })
+  }
+  return out
 }
 export async function tweakSim(ask: Ask, html: string, instruction: string): Promise<string> {
   const r = await ask('You edit an existing HTML simulation. Apply the requested change and return the COMPLETE updated document. ' + SIM_RULES, [{ role: 'user', content: `Change: ${instruction}\n\nCurrent document:\n${html}` }])

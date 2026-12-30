@@ -107,7 +107,31 @@ export const noteToMarkdown = (n: Note) => `---\nid: ${n.id}\ntitle: ${n.title}\
 
 
 /** Normalises AI/Markdown output into ONYX blocks: headings, lists, equations, callouts, tables as text. */
+/** Wraps a bare SVG so it can live in a simulation block (a static drawing). */
+const svgDoc = (svg: string) => `<!doctype html><html><head><title>Diagram</title><style>body{margin:0;background:#161617;display:grid;place-items:center;min-height:100vh}svg{max-width:100%;height:auto}</style></head><body>${svg}<!-- static diagram ${'.'.repeat(120)} --></body></html>`
+export type SimItem = string | { html: string; after?: string }
+const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+/** Puts blocks where they belong: right after the heading or paragraph each one names (or at the end). */
+export function placeBlocks(blocks: Block[], items: { block: Block; after?: string }[]): Block[] {
+  let out = blocks.filter((b, i) => i < blocks.length - 1 || b.text || b.type !== 'p'), tail: Block[] = []
+  for (const it of items) {
+    const h = norm(it.after || ''); let pos = -1
+    if (h.length >= 3) {
+      const heads = out.map((b, i) => ({ b, i })).filter(x => /^h[123]$/.test(x.b.type))
+      const hit = heads.find(x => norm(x.b.text) === h) || heads.find(x => { const t = norm(x.b.text); return t && (t.includes(h) || h.includes(t)) })
+        || out.map((b, i) => ({ b, i })).find(x => { const t = norm(x.b.text); return t.length > 3 && (t.includes(h) || h.includes(t.slice(0, 40))) })
+      if (hit) { pos = hit.i; if (/^h[123]$/.test(hit.b.type) && out[pos + 1] && !/^h[123]$/.test(out[pos + 1].type) && out[pos + 1].type !== 'sim') pos++ }
+    }
+    if (pos < 0) { tail.push(it.block); continue }
+    while (out[pos + 1]?.type === 'sim') pos++
+    out = [...out.slice(0, pos + 1), it.block, ...out.slice(pos + 1)]
+  }
+  return [...out, ...tail, block('p', '')]
+}
 export function textToBlocks(src0: string): Block[] {
+  // simulations the AI wrote in place: ```onyx-sim <html> ``` and ```onyx-svg <svg> ```; pulled out first so symbol-fixing can't touch their code
+  const sims: Block[] = []
+  src0 = src0.replace(/```onyx-(sim|svg)[^\n]*\n([\s\S]*?)```/gi, (_, k: string, body: string) => { sims.push(block('sim', k.toLowerCase() === 'svg' ? svgDoc(body.trim()) : body.trim())); return `\n@@SIM${sims.length - 1}@@\n` })
   const src = symbolize(src0)
   let t = src.replace(/\r/g, '')
     .replace(/\\\[([\s\S]*?)\\\]/g, (_, m) => '\n$$' + m.trim() + '$$\n')
@@ -120,6 +144,7 @@ export function textToBlocks(src0: string): Block[] {
     const l = raw.trimEnd()
     if (/^```/.test(l.trim())) { if (inCode) { out.push(block('callout', code.join('\n'))); code = [] } inCode = !inCode; continue }
     if (inCode) { code.push(l); continue }
+    const sm = l.trim().match(/^@@SIM(\d+)@@$/); if (sm) { out.push(sims[+sm[1]]); continue }
     const s2 = l.trim(); if (!s2 || /^[-*_]{3,}$/.test(s2) || /^\|?[\s:|-]+\|[\s:|-]*$/.test(s2)) continue
     let m: RegExpMatchArray | null
     if ((m = s2.match(/^\$\$(.+)\$\$$/))) out.push(block('equation', '', { latex: m[1].trim() }))
