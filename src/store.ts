@@ -112,6 +112,15 @@ export const noteToMarkdown = (n: Note) => `---\nid: ${n.id}\ntitle: ${n.title}\
 const svgDoc = (svg: string) => `<!doctype html><html><head><title>Diagram</title><style>body{margin:0;background:#161617;display:grid;place-items:center;min-height:100vh}svg{max-width:100%;height:auto}</style></head><body>${svg}<!-- static diagram ${'.'.repeat(120)} --></body></html>`
 export type SimItem = string | { html: string; after?: string }
 const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+export function anchorIndex(out: Block[], after?: string): number {
+  const h = norm(after || ''); if (h.length < 3) return -1
+  const heads = out.map((b, i) => ({ b, i })).filter(x => /^h[123]$/.test(x.b.type))
+  const hit = heads.find(x => norm(x.b.text) === h) || heads.find(x => { const t = norm(x.b.text); return t && (t.includes(h) || h.includes(t)) })
+    || out.map((b, i) => ({ b, i })).find(x => { const t = norm(x.b.text); return t.length > 3 && (t.includes(h) || h.includes(t.slice(0, 40))) })
+  if (!hit) return -1
+  let pos = hit.i; if (/^h[123]$/.test(hit.b.type) && out[pos + 1] && !/^h[123]$/.test(out[pos + 1].type) && out[pos + 1].type !== 'sim') pos++
+  return pos
+}
 /** Puts blocks where they belong: right after the heading or paragraph each one names (or at the end). */
 export function placeBlocks(blocks: Block[], items: { block: Block; after?: string }[]): Block[] {
   let out = blocks.filter((b, i) => i < blocks.length - 1 || b.text || b.type !== 'p'), tail: Block[] = []

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { BookOpen, Check, ChevronDown, Download, FileText, GraduationCap, Headphones, Layers, Loader2, Network, Paperclip, Play, RotateCcw, Send, Settings as Cog, Sparkles, Square, Trash2, X } from 'lucide-react'
-import type { Block, Card, Note, Settings } from './types'
+import type { Block, Card, Note, Settings, Vault } from './types'
+import { AGENT_PROMPT, applyRun, describe, runAgent, toggleRun, vaultIndex, type AgentInfo } from './agent'
 import { aiReady, APP_HELP, localTutor, NOTE_WRITER, parseJSON, TUTOR, usableProviders, type AIResult, type Msg } from './ai'
 import { noteText, textToBlocks, firstHeading, uid } from './store'
 import { Modal } from './ui'
@@ -24,9 +25,10 @@ interface Props {
   onSim: (html: SimItem | SimItem[]) => void
   onBuild: (request: string, ctx?: string) => Promise<{ title: string; pages: number }>
   openMap: () => void
+  getVault: () => Vault; setVault: (v: Vault) => void
   tab: 'chat' | 'study'; setTab: (t: 'chat' | 'study') => void
 }
-type Chat = { role: 'user' | 'assistant'; content: string; display?: string; files?: string[]; images?: { mime: string; data: string }[]; meta?: string; pivot?: boolean }
+type Chat = { role: 'user' | 'assistant'; content: string; display?: string; files?: string[]; images?: { mime: string; data: string }[]; meta?: string; pivot?: boolean; agent?: AgentInfo & { undone?: boolean } }
 
 export function Studio(p: Props) {
   return (
@@ -40,7 +42,7 @@ export function Studio(p: Props) {
   )
 }
 
-function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild, onSim, onAutomation }: Props) {
+function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onAppend, onDraft, onSvg, onBuild, onSim, onAutomation, getVault, setVault }: Props) {
   const store = useRef<Record<string, Chat[]>>({})
   const [, force] = useState(0)
   const [q, setQ] = useState(''), [busy, setBusy] = useState(false), [menu, setMenu] = useState(false)
@@ -58,6 +60,11 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
     const bad = got.filter(g => g.kind === 'unsupported'); if (bad.length) notify(`Can’t read ${bad.map(b => b.name).join(', ')}. PDF, Word, text and images work.`)
   }
 
+  const agentMode = settings.agent ?? 'auto'
+  const cycleAgent = () => { const n = agentMode === 'auto' ? 'ask' : agentMode === 'ask' ? 'off' : 'auto'; onSettings({ ...settings, agent: n }); notify(n === 'auto' ? 'Agent: I make safe changes myself and you can undo them.' : n === 'ask' ? 'Agent: I show you what I would do and wait for your OK.' : 'Agent off: I only answer, I never change your notes.') }
+  const patchMsg = (i: number, f: (m: Chat) => Chat) => { store.current[note.id] = (store.current[note.id] || []).map((m, k) => k === i ? f(m) : m); force(x => x + 1) }
+  const approve = (i: number) => { const m = msgs[i]; if (!m.agent?.pending) return; const r = applyRun(getVault, setVault, m.agent.pending, note.id, 'approved plan'); patchMsg(i, x => ({ ...x, agent: { items: [...(x.agent?.items || []), ...r.items], runId: r.runId || x.agent?.runId } })); if (r.runId) notify('Done. You can undo it any time.', { label: 'Undo', run: () => { toggleRun(getVault, setVault, r.runId!); notify('Undone.') } }) }
+  const undo = (i: number) => { const id = msgs[i].agent?.runId; if (!id) return; const run = toggleRun(getVault, setVault, id); if (run) patchMsg(i, x => ({ ...x, agent: { ...x.agent!, undone: !!run.undone } })) }
   const send = async (text: string) => {
     if ((!text.trim() && !atts.length) || busy) return
     const usable = atts.filter(a => a.kind !== 'unsupported')
@@ -85,15 +92,21 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
       const aboutApp = /\b(onyx|how (do|can|should) i|how to|where (is|are|do|can)|what does .* (button|do)|can'?t (find|see)|not working|doesn'?t work|help me (use|with the app)|settings?|sync|mcp|install)\b/i.test(text) && !/\b(explain|teach|derive|solve|calculate)\b/i.test(text)
       const sys = TUTOR + (aboutApp ? '\n\n' + APP_HELP : '') + (usable.length ? '\n\n' + NOTE_WRITER : '') + `\n\nThe student's open note, "${note.title}":\n"""\n${noteText(note).slice(0, usable.length ? 6000 : 12000)}\n"""`
       const api: Msg[] = hist.slice(-10).map((m, i, arr) => ({ role: m.role, content: m.content, ...(m.images?.length && i >= arr.length - 2 ? { images: m.images } : {}) }))
-      const r = await ask(sys, api)
+      let r: AIResult, agentInfo: AgentInfo | undefined, agentText: string | undefined
+      if (agentMode !== 'off') {
+        const ar = await runAgent({ askFn: m => ask(sys + '\n\n' + AGENT_PROMPT + vaultIndex(getVault(), note.id), m), history: api, get: getVault, set: setVault, activeId: note.id, mode: agentMode, request: text })
+        r = ar.result; agentInfo = ar.info; agentText = ar.text
+        if (agentInfo.runId) notify(`AI changed ${agentInfo.items.filter(i => !i.startsWith('Skipped')).length} thing(s) in your notes`, { label: 'Undo', run: () => { toggleRun(getVault, setVault, agentInfo!.runId!); notify('Undone.') } })
+      } else r = await ask(sys, api)
+      if (agentText !== undefined) r = { ...r, text: agentText }
       let extra = ''
-      if (auto) {
+      if (auto && !agentInfo?.items.length) {
         const svg = extractSvg(r.text), htmls = !svg && /```html/i.test(r.text) ? extractSims(r.text) : []
         if (htmls.length) { onSim(htmls); extra = htmls.length > 1 ? `\n\n*${htmls.length} simulations added to your note.*` : '\n\n*Simulation added to your note.*' }
         else if (svg) { onSvg(svg, 'diagram'); extra = '\n\n*Diagram added to your note.*' }
         else if (/\b(write|make|create|generate|turn)\b[^.?]*\bnotes?\b/i.test(text) && r.text.length > 300) { onDraft(firstHeading(r.text) || note.title + ' notes', textToBlocks(r.text)); extra = '\n\n*Saved to your vault as a draft.*' }
       }
-      store.current[note.id] = [...hist, { role: 'assistant', content: r.text + extra, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted }]
+      store.current[note.id] = [...hist, { role: 'assistant', content: r.text + extra, meta: `${r.provider} · ${r.model}`, pivot: r.pivoted, agent: agentInfo && (agentInfo.items.length || agentInfo.pending) ? agentInfo : undefined }]
     } catch (e) {
       store.current[note.id] = [...hist, { role: 'assistant', content: 'Couldn’t reach an AI provider. ' + (e as Error).message.replace('NO_PROVIDER', 'None is set up.') }]
     }
@@ -127,6 +140,12 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
               {m.files?.map(f => <span key={f} className="fchip"><FileText size={12} /> {f}</span>)}
               {m.role === 'user' ? (m.display ?? m.content) : <Md text={m.content} onSvg={svg => onSvg(svg, 'diagram')} onSim={onSim} />}
             </div>
+            {m.agent && <div className="agentcard">
+              {m.agent.items.length > 0 && <><b>{m.agent.undone ? 'Undone' : 'Done'}</b><ul>{m.agent.items.map((t, k) => <li key={k} className={t.startsWith('Skipped') ? 'skip' : ''}>{t}</li>)}</ul>
+                {m.agent.runId && <button className="btn" onClick={() => undo(i)}>{m.agent.undone ? 'Redo these changes' : 'Undo all of this'}</button>}</>}
+              {m.agent.pending && <><b>{m.agent.items.length ? 'Needs your OK' : 'Here is what I would do'}</b><ul>{m.agent.pending.map((a, k) => <li key={k}>{describe(a)}</li>)}</ul>
+                <button className="btn primary" onClick={() => approve(i)}>Do it</button> <button className="btn" onClick={() => patchMsg(i, x => ({ ...x, agent: x.agent?.items.length ? { ...x.agent, pending: undefined } : undefined }))}>Skip</button></>}
+            </div>}
             {m.role === 'assistant' && i > 0 && <div className="msg-foot">
               {m.pivot && <span className="pivot" title="Primary provider failed">via {m.meta}</span>}
               <button onClick={() => onAppend(textToBlocks(m.content))}>Add to note</button>
@@ -147,6 +166,7 @@ function ChatPane({ note, settings, ask, notify, onSettings, openSettings, onApp
           <input ref={pick} type="file" hidden multiple accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.html,.py,.js,.ts,.tex,text/*" onChange={e => { if (e.target.files) addFiles(e.target.files); e.target.value = '' }} />
           <button className="ghost" title="Attach files" onClick={() => pick.current?.click()}><Paperclip size={16} /></button>
           <button className="ghost" title="Download chat" onClick={exportChat} disabled={!msgs.length}><Download size={16} /></button>
+          <button className={'agentpill ' + agentMode} title="Agent: can the AI change your notes? Click to switch" onClick={cycleAgent}>Agent: {agentMode === 'auto' ? 'Auto' : agentMode === 'ask' ? 'Ask first' : 'Off'}</button>
           <button className="ghost" title="Clear chat" onClick={clear} disabled={!msgs.length}><Trash2 size={16} /></button>
           <div className="spacer" />
           <div className="model-wrap">

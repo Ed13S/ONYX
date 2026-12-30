@@ -90,3 +90,10 @@ Share, "Start live editing", then send the invite link. Everyone who opens it ge
 ## 3D models
 Type `/3d` or drop an `.stl`, `.obj`, `.gltf` or `.glb` file into a note. Drag to rotate, scroll or pinch to zoom, right-drag to move. Buttons: auto-rotate, mesh view, floor grid, reset. (A `.gltf` that needs separate image files won't load; save it as `.glb`.)
 In a WireFrame circuit block, the **Schematic / Breadboard / 3D** buttons switch views the same way as in WireFrame.
+
+## The agent (the AI changes your notes for you)
+In the Tutor panel, ask for things like "make a note on diodes", "add the power formula under Ohm's law", "tag my circuit notes", "put the transistor notes in a folder" or "make flashcards from this". Next to the send button the **Agent** button has three settings:
+- **Auto** (default): safe changes happen straight away. You see exactly what it did, with **Undo all of this**.
+- **Ask first:** it shows its plan and waits for **Do it**.
+- **Off:** it only answers.
+Deleting a note always asks first. New notes arrive as drafts you can keep or discard. Palette, "AI activity", lists everything the AI changed, with Undo and Redo for each. The AI can read your other notes to help (it looks before it acts).

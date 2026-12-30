@@ -46,6 +46,7 @@ export interface Usage { input: number; output: number; requests: number; cost: 
 
 export interface Settings {
   relayUrl?: string
+  agent?: 'off' | 'ask' | 'auto'   // the tutor can act on your notes: off, ask first, or do safe changes itself (always undoable)
   providers: Provider[]
   chain: string[]
   autoSelect: boolean

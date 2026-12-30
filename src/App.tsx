@@ -15,6 +15,7 @@ import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { HistoryDialog } from './History'
 import { PhotoNotes } from './PhotoNotes'
+import { AgentDialog } from './AgentUI'
 import { parseInvite, seedJoined, syncOnce } from './collab'
 import { readImages } from './vision'
 import { WritingFixDialog } from './WritingFix'
@@ -71,7 +72,7 @@ export default function App() {
   const [sidebar, setSidebar] = useState(() => innerWidth > 900)
   const [drawer, setDrawer] = useState(() => innerWidth > 1100)
   const [drawerTab, setDrawerTab] = useState<'chat' | 'study'>('chat')
-  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline' | 'history' | 'writefix' | 'manual'>(null)
+  const [modal, setModal] = useState<null | 'settings' | 'share' | 'help' | 'diagram' | 'newmap' | 'quiz' | 'outline' | 'history' | 'writefix' | 'manual' | 'agent'>(null)
   const [fixBlock, setFixBlock] = useState<string | undefined>()
   const [setup, setSetup] = useState(() => !setupDone())
   const [palette, setPalette] = useState<null | 'cmd' | 'switch'>(null)
@@ -622,6 +623,7 @@ export default function App() {
     { group: 'App', label: 'Settings', run: () => setModal('settings') },
     { group: 'App', label: 'AI keys and models', run: () => setModal('settings') },
     { group: 'App', label: 'Run setup again', run: () => setSetup(true) },
+    { group: 'App', label: 'AI activity: see and undo what the AI changed', run: () => setModal('agent') },
     { group: 'App', label: 'User manual (searchable)', run: () => setModal('manual') },
     { group: 'App', label: 'How ONYX works', run: () => setModal('help') },
   ], [note.id, vault])
@@ -754,7 +756,7 @@ export default function App() {
         </main>
         {drawer && (
           <aside className="drawer">
-            <Studio note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
+            <Studio getVault={() => vaultRef.current} setVault={v => { vaultRef.current = v; setVault(v) }} note={note} notes={vault.notes} settings={settings} ask={askAI} notify={notify} onSettings={setSettings} openSettings={() => setModal('settings')}
               tab={drawerTab} setTab={setDrawerTab} openMap={showMap} onBuild={buildTopic} onQuiz={() => setModal('quiz')} onAutomation={proposeAuto} onSvg={insertSvg} onSim={h => insertSim(h)} onAIDiagram={() => { setDiagKind(undefined); setModal('diagram') }}
               onCards={(cards: Card[]) => patchNote(note.id, () => ({ cards }), false)}
               onAppend={blocks => { setView('note'); patchNote(note.id, n => ({ blocks: [...n.blocks.filter((b, i) => i < n.blocks.length - 1 || b.text || b.type !== 'p'), ...blocks] })); notify('Added to your note.') }}
@@ -772,6 +774,7 @@ export default function App() {
       {modal === 'history' && <HistoryDialog note={note} onClose={() => setModal(null)} onRestore={(title, blocks) => { snapshot(note, true); patchNote(note.id, () => ({ title, blocks })); notify('Restored an earlier version. The version you replaced is in History too.') }} />}
       {modal === 'writefix' && <WritingFixDialog blocks={note.blocks} blockId={fixBlock} ask={askAI} onClose={() => setModal(null)} onApply={map => { snapshot(note, true); patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, ...(map.has(b.id + 'text') ? { text: map.get(b.id + 'text')! } : {}), ...(map.has(b.id + 'body') ? { body: map.get(b.id + 'body')! } : {}) })) })); notify(`Applied ${map.size} ${map.size === 1 ? 'change' : 'changes'}.`, { label: 'History', run: () => setModal('history') }) }} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} onManual={() => setModal('manual')} />}
+      {modal === 'agent' && <AgentDialog get={() => vaultRef.current} set={v => { vaultRef.current = v; setVault(v) }} onClose={() => setModal(null)} />}
       {modal === 'manual' && <ManualDialog onClose={() => setModal(null)} />}
       {moveId && (() => {
         const mv = vault.notes.find(n => n.id === moveId)!, bad = new Set<string>([moveId])
