@@ -4,7 +4,7 @@ import { AutomationsPanel } from './AutomationsUI'
 import type { Automation, Provider, ProviderKind, Settings, Usage } from './types'
 import { newProvider, PROVIDER_PRESETS } from './store'
 import { testProvider } from './ai'
-import { Modal } from './ui'
+import { Modal, keyLabel } from './ui'
 import { driveConnected, signIn, signOut } from './drive'
 
 // Public by design (a web OAuth client ID is not a secret); the env var can still override it.
@@ -115,7 +115,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
           <U u={s.usagePeriod} title="Current period" extra={<div className="row-between"><label className="field inline"><span>Warn after</span><input type="number" min={0} value={s.usageWarn} onChange={e => onChange({ ...s, usageWarn: +e.target.value })} /><span>requests</span></label><button className="btn" onClick={onResetPeriod}>Reset period</button></div>} />
           <U u={s.usageLifetime} title="Lifetime" />
         </>}
-        {tab === 'keys' && <div className="keys">{[['⌘/Ctrl + K', 'Command palette'], ['⌘/Ctrl + P', 'Quick switcher'], ['/', 'Insert a block (on an empty line)'], ['# ␣  ## ␣  - ␣  [] ␣  > ␣', 'Heading, subheading, bullet, to-do, callout'], ['Tab / Enter (map)', 'New branch / sibling'], ['Double-click (map)', 'Rename a node or add one'], ['Right-click', 'Menu for blocks, notes and the map'], ['Drag across blocks', 'Pick whole blocks (⌘/Ctrl+C copy, X cut, Delete)'], ['⌘/Ctrl + A twice', 'Pick every block'], ...SLASH_LIST().map(([k, v]) => [k + '  (type / first)', v])].map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+        {tab === 'keys' && <div className="keys">{[['⌘/Ctrl + K', 'Command palette'], ['⌘/Ctrl + P', 'Quick switcher'], ['/', 'Insert a block (on an empty line)'], ['# ␣  ## ␣  - ␣  [] ␣  > ␣', 'Heading, subheading, bullet, to-do, callout'], ['Tab / Enter (map)', 'New branch / sibling'], ['Double-click (map)', 'Rename a node or add one'], ['Right-click', 'Menu for blocks, notes and the map'], ['Drag across blocks', 'Pick whole blocks (⌘/Ctrl+C copy, X cut, Delete)'], ['⌘/Ctrl + A twice', 'Pick every block'], ...SLASH_LIST().map(([k, v]) => [k + '  (type / first)', v])].map(([k, v]) => <div key={k}><kbd>{keyLabel(k)}</kbd><span>{keyLabel(v)}</span></div>)}</div>}
       </div>
     </Modal>
   )
@@ -124,7 +124,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
 import { SKILL_TEXT } from './pack'
 import { SLASH_LIST } from './Editor'
-import { testRelay, validRelay, aiUrl, CLOUD_MODEL } from './relay'
+import { testRelay, normRelay, validRelay, aiUrl, CLOUD_MODEL } from './relay'
 import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
 function McpPanel() {
@@ -175,7 +175,7 @@ function EasyPanel({ onImport }: { onImport: () => void }) {
           <li><b>Claude:</b> Projects → New project → paste into Instructions (or add it as a Skill).</li>
         </ul></li>
       <li>Ask it for notes (“transistors as switches, with worked examples”). It replies with one code block. Press its <b>Copy</b> button.</li>
-      <li>Paste anywhere in ONYX (Ctrl/Cmd+V). Every page and its nesting appear as drafts. Or <button className="btn" onClick={onImport}>open the import box</button> to paste or drop a file.</li>
+      <li>Paste anywhere in ONYX (⌘/Ctrl+V). Every page and its nesting appear as drafts. Or <button className="btn" onClick={onImport}>open the import box</button> to paste or drop a file.</li>
     </ol>
   </div>
 }
@@ -190,8 +190,9 @@ function RelayPanel({ s, onChange }: { s: Settings; onChange: (s: Settings) => v
       <li>Sign up free at cloudflare.com. Open <b>Workers &amp; Pages → Create → Import a repository</b> and pick <code>Ed13S/ONYX</code>. Set the <b>root directory</b> to <code>relay</code> and deploy.</li>
       <li>In that Worker: <b>Settings → Variables and secrets → Add</b>: name <code>ONYX_SECRET</code>, value any long random text (20+ characters, letters and digits). Deploy again.</li>
       <li>Your address is <code>https://YOUR-WORKER.workers.dev/mcp/YOUR-SECRET</code>. Paste it here:
-        <div className="row" style={{ gap: 8, marginTop: 6 }}><input style={{ flex: 1 }} placeholder="https://onyx-relay.you.workers.dev/mcp/your-secret" value={s.relayUrl || ''} onChange={e => { onChange({ ...s, relayUrl: e.target.value.trim() }); setMsg('') }} />
-          <button className="btn" onClick={async () => setMsg(await testRelay(s.relayUrl || ''))}>Test</button></div>
+        <div className="row" style={{ gap: 8, marginTop: 6 }}><input style={{ flex: 1 }} placeholder="Paste your key, or the whole address" value={s.relayUrl || ''} onChange={e => { onChange({ ...s, relayUrl: normRelay(e.target.value) }); setMsg('') }} />
+          <button className="btn" onClick={async () => setMsg(await testRelay(s.relayUrl || ''))}>Test</button>
+          <button className="btn" disabled={!validRelay(s.relayUrl || '')} title="Open this link on another device to set it up there in one tap" onClick={() => { navigator.clipboard.writeText(`${location.origin}${location.pathname}#relay=${encodeURIComponent(s.relayUrl || '')}`); setMsg('Setup link copied. Open it on your other device (send it to yourself in a private message). Keep it private: it contains your key.') }}>Copy setup link</button></div>
         {msg && <p className="muted small">{msg}</p>}</li>
       <li>Optional, <b>your own AI service</b>: the same Worker can answer ONYX’s AI requests using Cloudflare’s free built-in models (no key, no other company).
         <div style={{ marginTop: 6 }}><button className="btn" disabled={!validRelay(s.relayUrl || '')} onClick={() => {

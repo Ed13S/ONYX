@@ -21,6 +21,9 @@ export async function testRelay(mcpUrl: string): Promise<string> {
 }
 
 // ---- shared pages and ONYX's own AI service live on the same Worker
+export const DEFAULT_RELAY = 'https://onyx.eddies1319.workers.dev'
+/** Accepts the full address, or just the secret (the address of your own Worker is built in). */
+export const normRelay = (v: string) => { v = v.trim(); return /^[A-Za-z0-9_-]{12,}$/.test(v) ? `${DEFAULT_RELAY}/mcp/${v}` : v }
 export const relayBase = (mcp: string) => mcp.trim().replace(/\/mcp\/.*$/, '')
 const relaySecret = (mcp: string) => mcp.trim().split('/mcp/')[1] || ''
 export const aiUrl = (mcp: string) => `${relayBase(mcp)}/ai/${relaySecret(mcp)}`

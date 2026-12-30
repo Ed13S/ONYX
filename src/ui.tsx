@@ -1,3 +1,6 @@
+/** Shows ⌘ on Mac/iPad and Ctrl elsewhere. */
+export const isMac = typeof navigator !== 'undefined' && (/Mac|iPhone|iPad|iPod/i.test(navigator.platform || '') || (/Mac/i.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1))
+export const keyLabel = (s: string) => isMac ? s.replace(/⌘\/Ctrl|Ctrl\/⌘|Cmd\/Ctrl|Ctrl\/Cmd/g, '⌘').replace(/Ctrl\s?\+/g, '⌘').replace(/Alt\s?\+/g, '⌥').replace(/Shift\s?\+/g, '⇧') : s.replace(/⌘\/Ctrl|Ctrl\/⌘|Cmd\/Ctrl|Ctrl\/Cmd/g, 'Ctrl').replace(/⌘/g, 'Ctrl+')
 import { useEffect, useMemo, useRef, useState, type ReactNode, type TouchEvent } from 'react'
 import { Search, X } from 'lucide-react'
 import type { Note } from './types'

@@ -31,7 +31,7 @@ import { Gallery } from './Gallery'
 import { NoteIcon, StyleDialog, bySort } from './look'
 import { seedMapTree } from './store'
 import { buildOnyx, downloadOnyx, materialize, parseOnyx } from './share'
-import { ackRelay, pullRelay } from './relay'
+import { ackRelay, pullRelay, normRelay, validRelay } from './relay'
 import { PACK_MARK, parsePack } from './pack'
 import { draftAutomation, isDue, runAutomation } from './automations'
 import { ApproveAutomation } from './AutomationsUI'
@@ -532,6 +532,12 @@ export default function App() {
   }, [])
 
   const [photo, setPhoto] = useState<null | 'new' | 'insert'>(null)
+  // a setup link (…/#relay=<address>) fills in the relay on a new device
+  useEffect(() => {
+    const m = location.hash.match(/^#relay=(.+)$/); if (!m) return
+    const u = normRelay(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname + location.search)
+    if (validRelay(u)) { setSettings(s => ({ ...s, relayUrl: u })); notify('Relay set up on this device.') }
+  }, [])
   const seenNotes = useRef<Map<string, Note> | null>(null)
   useEffect(() => {
     const t = setTimeout(() => {

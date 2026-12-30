@@ -3,7 +3,7 @@ import { Clipboard, Download, FileDown, Printer, Search } from 'lucide-react'
 import type { Block, Note, Vault } from './types'
 import { block, blocksToText, noteToMarkdown, textToBlocks } from './store'
 import type { Conflict } from './drive'
-import { Modal } from './ui'
+import { Modal, keyLabel } from './ui'
 import { Md } from './Md'
 import { publishShare, shareUrl, unshare, validRelay } from './relay'
 
@@ -57,7 +57,7 @@ export function HelpDialog({ onClose, onManual }: { onClose: () => void; onManua
     ['Study', 'The right panel teaches from your note, builds flashcards, summaries and a listenable podcast. Add an AI key in Settings for full answers.'],
     ['Everywhere', 'Right-click blocks, notes in the sidebar and the map for options. ⌘/Ctrl+K opens the command palette, ⌘/Ctrl+P switches notes.'],
   ]
-  return <Modal title="How ONYX works" onClose={onClose}>{onManual && <button className="btn primary" style={{ marginBottom: 10 }} onClick={onManual}>Open the full user manual</button>}<div className="help">{items.map(([h, t]) => <div key={h}><b>{h}</b><p>{t}</p></div>)}</div></Modal>
+  return <Modal title="How ONYX works" onClose={onClose}>{onManual && <button className="btn primary" style={{ marginBottom: 10 }} onClick={onManual}>Open the full user manual</button>}<div className="help">{items.map(([h, t]) => <div key={h}><b>{h}</b><p>{keyLabel(t)}</p></div>)}</div></Modal>
 }
 
 interface Cmd { label: string; hint?: string; run: () => void; group: string }
