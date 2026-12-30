@@ -1,11 +1,12 @@
 import { Sim } from './Sim'
 import { Ink } from './Ink'
 import { CircuitBlock } from './Circuit'
+import { Model3D, isModel } from './Model3D'
 import { blocksToText } from './store'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlignLeft, ArrowDown, ArrowUp, CheckSquare, ChevronRight, Copy, FileUp, GripVertical, Heading1, Heading2, Heading3, Link2, List, MessageSquareQuote,
-  Network, Plus, Sigma, Trash2, ListCollapse, Download, Sparkles, Variable, ImagePlus, Play, PenLine, Camera } from 'lucide-react'
+  Network, Plus, Sigma, Trash2, ListCollapse, Download, Sparkles, Variable, ImagePlus, Play, PenLine, Camera, Move3d } from 'lucide-react'
 import type { Block, BlockType, MindMap, Note } from './types'
 import { block, textToBlocks, uid } from './store'
 import { ContextMenu, NotePicker, Modal, useLongPress, type MenuItem } from './ui'
@@ -32,7 +33,7 @@ interface Props {
   onFix: (blockId?: string) => void
 }
 
-type Kind = BlockType | 'inline' | 'aidiagram' | 'media' | 'aisim' | 'photo'
+type Kind = BlockType | 'inline' | 'aidiagram' | 'media' | 'aisim' | 'photo' | 'model'
 export const SLASH_LIST = () => TYPES.map(t => [`/${t.label.toLowerCase()}`, t.hint] as [string, string])
 const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: string }[] = [
   { type: 'p', label: 'Text', hint: 'Plain paragraph', icon: <AlignLeft size={16} />, kw: 'text paragraph' },
@@ -50,6 +51,7 @@ const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: str
   { type: 'file', label: 'File', hint: 'Attach any file', icon: <FileUp size={16} />, kw: 'file attachment image pdf upload' },
   { type: 'map', label: 'Mind map', hint: 'Insert or create a map', icon: <Network size={16} />, kw: 'mind map diagram' },
   { type: 'ink', label: 'Sketch or handwriting', hint: 'Draw with Apple Pencil or mouse; turn writing into text', icon: <PenLine size={16} />, kw: 'sketch draw drawing handwriting handwrite pencil pen ink write scribble' },
+  { type: 'model', label: '3D model', hint: 'Add an STL, OBJ, GLTF or GLB file you can rotate', icon: <Move3d size={16} />, kw: '3d model stl obj gltf glb cad print mesh' },
   { type: 'wire', label: 'WireFrame circuit', hint: 'Add a .wire circuit, view and edit it here', icon: <Network size={16} />, kw: 'wire wireframe circuit schematic electronics diagram .wire' },
   { type: 'photo', label: 'Photo to text', hint: 'Read a photo of handwriting, a book or a board', icon: <Camera size={16} />, kw: 'photo picture handwriting scan book ocr camera read' },
   { type: 'aisim', label: 'AI simulation', hint: 'Interactive animation you can play with', icon: <Play size={16} />, kw: 'ai simulation animation interactive simulate animate demo' },
@@ -138,6 +140,7 @@ export function Editor(p: Props) {
     if (type === 'media') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = 'image/*,video/*'; fileInput.current?.click(); return }
     if (type === 'inline') { openInlineMath(id); return }
     if (type === 'file') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = ''; fileInput.current?.click(); return }
+    if (type === 'model') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = '.stl,.obj,.gltf,.glb'; fileInput.current?.click(); return }
     const extra: Partial<Block> = type === 'equation' ? { latex: b.latex || '' } : type === 'toggle' ? { body: b.body || '', open: true } : {}
     const text = ['equation', 'link', 'map', 'ink', 'wire'].includes(type) ? '' : b.text
     patch(id, { type, text, ...extra }); setFocus({ id, pos: 'end' })
@@ -422,6 +425,8 @@ function LinkCard({ note, onOpen, onUnlink }: { note?: Note; onOpen: () => void;
 
 function FilePreview({ b, onRemove }: { b: Block; onRemove: () => void }) {
   const f = b.file!
+  const [mblob, setMblob] = useState<Blob | null>(null)
+  useEffect(() => { if (isModel(f.name)) getFile(f.id).then(x => x && setMblob(x)) }, [f.id])
   const [url, setUrl] = useState('')
   const [text, setText] = useState('')
   useEffect(() => {
@@ -434,6 +439,7 @@ function FilePreview({ b, onRemove }: { b: Block; onRemove: () => void }) {
     return () => { if (u) URL.revokeObjectURL(u) }
   }, [f.id])
   const m = f.mime
+  if (isModel(f.name)) return mblob ? <Model3D blob={mblob} name={f.name} onRemove={onRemove} /> : <div className="file"><div className="file-head"><b>{f.name}</b><small>Loading…</small></div></div>
   return (
     <div className="file">
       <div className="file-head"><b>{f.name}</b><small>{fmtSize(f.size)}</small>

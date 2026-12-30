@@ -264,3 +264,7 @@ pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150p
 .wire-frame{width:100%;border:0;display:block;background:#fff}.wire-empty{padding:14px}.wire-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 
 .pill.live{background:rgba(80,200,120,.18);color:#6fdc9a;border-color:transparent;cursor:default}
+/* 3D models */
+.m3d{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}.m3d-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}
+.m3d-bar button{padding:4px 7px;border-radius:7px;font-size:12.5px;display:inline-flex;align-items:center}.m3d-bar button.on{background:rgba(124,140,255,.25)}.m3d-view{height:360px;background:radial-gradient(circle at 50% 30%,#2a2f3d,#14151b)}.m3d-view canvas{display:block;touch-action:none}
+.wire-views{display:inline-flex;gap:2px;margin-left:8px;background:rgba(128,128,160,.14);border-radius:8px;padding:2px}.wire-views button{padding:3px 9px;border-radius:6px;font-size:12px}.wire-views button.on{background:var(--accent);color:#fff}

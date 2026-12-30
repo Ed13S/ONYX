@@ -86,3 +86,7 @@ Type `/wireframe` (WireFrame circuit). Drop in a `.wire` file, upload one, or (w
 
 ## Edit a note together (live)
 Share, "Start live editing", then send the invite link. Everyone who opens it gets the note and can edit at the same time. Changes appear within a couple of seconds, and the header shows "Live". Text, equations, simulations and circuits are shared. Images, files, sketches and maps stay on each person's own copy. "Stop live editing" ends it. Needs your relay (and a fresh deploy of it).
+
+## 3D models
+Type `/3d` or drop an `.stl`, `.obj`, `.gltf` or `.glb` file into a note. Drag to rotate, scroll or pinch to zoom, right-drag to move. Buttons: auto-rotate, mesh view, floor grid, reset. (A `.gltf` that needs separate image files won't load; save it as `.glb`.)
+In a WireFrame circuit block, the **Schematic / Breadboard / 3D** buttons switch views the same way as in WireFrame.

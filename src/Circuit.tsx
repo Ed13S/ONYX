@@ -12,6 +12,11 @@ function browserProjects(): { id: string; name: string }[] {
   try { return JSON.parse(localStorage.getItem('wf_projects') || '[]').filter((p: { id: string }) => localStorage.getItem('wf_p_' + p.id)) } catch { return [] }
 }
 
+function Views({ frame }: { frame: React.RefObject<HTMLIFrameElement | null> }) {
+  const [m, setM] = useState('sch')
+  return <span className="wire-views">{VIEWS.map(([k, t]) => <button key={k} className={m === k ? 'on' : ''} onClick={() => { setM(k); setView(frame.current, k) }}>{t}</button>)}</span>
+}
+
 function Frame({ doc, full, frameRef, onLoaded }: { doc: string; full: boolean; frameRef: React.RefObject<HTMLIFrameElement | null>; onLoaded?: () => void }) {
   const src = wireSrc(full)
   useEffect(() => {
@@ -28,8 +33,16 @@ function Frame({ doc, full, frameRef, onLoaded }: { doc: string; full: boolean; 
     addEventListener('message', h); const t = setTimeout(tick, 700)
     return () => { alive = false; clearTimeout(t); removeEventListener('message', h) }
   }, [doc, src])
-  return <iframe ref={frameRef} title="WireFrame circuit" src={src} className="wire-frame" style={{ height: full ? '74vh' : 270 }} allow="clipboard-read; clipboard-write" />
+  return <iframe ref={frameRef} title="WireFrame circuit" src={src} className="wire-frame" style={{ height: full ? "74vh" : 430 }} allow="clipboard-read; clipboard-write" />
 }
+
+/** Switches the embedded WireFrame between its views: sch (schematic), build (breadboard), 3d, pcb. */
+async function setView(frame: HTMLIFrameElement | null, mode: string) {
+  const w = frame?.contentWindow; if (!w) return
+  if (sameOrigin(frame!.src)) { try { await (w as unknown as { App: { setMode: (m: string) => Promise<void> } }).App.setMode(mode) } catch { /* ignore */ } return }
+  w.postMessage({ type: 'onyx-wire-mode', mode }, '*')
+}
+const VIEWS: [string, string][] = [['sch', 'Schematic'], ['build', 'Breadboard'], ['3d', '3D']]
 
 /** Asks the embedded WireFrame for its current document. */
 function exportFrom(frame: HTMLIFrameElement | null): Promise<string> {
@@ -64,7 +77,7 @@ export function CircuitBlock({ data, onData, onRemove }: { data?: Record<string,
     {msg && <p className="err">{msg}</p>}
   </div>
   return <div className="wire">
-    <div className="wire-bar"><b>{nameOf(doc)}</b><span className="muted small">WireFrame circuit</span><span style={{ flex: 1 }} />
+    <div className="wire-bar"><b>{nameOf(doc)}</b><span className="muted small">WireFrame circuit</span><Views frame={ref} /><span style={{ flex: 1 }} />
       <button title="Save what you changed into this note" onClick={() => save(ref.current)}><Save size={14} /> Save</button>
       <button title="Open the full WireFrame editor to add or change parts" onClick={() => setFull(true)}><Maximize2 size={14} /> Edit</button>
       <button title="Download as a .wire file" onClick={download}><Download size={14} /></button>
@@ -74,6 +87,7 @@ export function CircuitBlock({ data, onData, onRemove }: { data?: Record<string,
     <Frame doc={doc} full={false} frameRef={ref} />
     {msg && <small className="muted" style={{ padding: '0 8px' }}>{msg}</small>}
     {full && <Modal title={`Edit: ${nameOf(doc)}`} onClose={() => setFull(false)} wide>
+      <div style={{ marginBottom: 6 }}><Views frame={fullRef} /></div>
       <Frame doc={doc} full frameRef={fullRef} />
       <div className="row-between" style={{ marginTop: 8 }}><span className="muted small">Add or change parts, then press Save to this note.</span>
         <span><button className="btn primary" onClick={async () => { await save(fullRef.current, true); setFull(false) }}>Save to this note</button></span></div></Modal>}
