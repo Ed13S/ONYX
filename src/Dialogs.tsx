@@ -5,14 +5,18 @@ import { block, blocksToText, noteToMarkdown, textToBlocks } from './store'
 import type { Conflict } from './drive'
 import { Modal, keyLabel } from './ui'
 import { Md } from './Md'
+import { inviteLink, startCollab, stopCollab } from './collab'
 import { publishShare, shareUrl, unshare, validRelay } from './relay'
 
 const save = (name: string, text: string, type = 'text/markdown') => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click() }
 
-export function ShareDialog({ note, vault, relayUrl, onShared, onClose }: { note: Note; vault: Vault; relayUrl?: string; onShared: (id: string | undefined) => void; onClose: () => void }) {
+export function ShareDialog({ note, vault, relayUrl, onShared, onCollab, onClose }: { note: Note; vault: Vault; relayUrl?: string; onShared: (id: string | undefined) => void; onCollab: (c: Note['collab']) => void; onClose: () => void }) {
   const [copied, setCopied] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState(''), [linkCopied, setLinkCopied] = useState(false)
   const ok = !!relayUrl && validRelay(relayUrl), link = ok && note.shareId ? shareUrl(relayUrl!, note.shareId) : ''
   const publish = async () => { setBusy(true); setErr(''); try { onShared(await publishShare(relayUrl!, { id: note.shareId, title: note.title || 'Untitled', markdown: blocksToText(note.blocks) })) } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  const [inv, setInv] = useState(false)
+  const goLive = async () => { setBusy(true); setErr(''); try { onCollab(await startCollab(relayUrl!, note)) } catch (e) { setErr((e as Error).message) } setBusy(false) }
+  const stopLive = async () => { if (!confirm('Stop live editing? Everyone keeps their own copy, but changes will no longer sync.')) return; setBusy(true); await stopCollab(note.collab!); onCollab(undefined); setBusy(false) }
   const stop = async () => { setBusy(true); try { await unshare(relayUrl!, note.shareId!) } catch { /* page may already be gone */ } onShared(undefined); setBusy(false) }
   const md = noteToMarkdown(note)
   const print = () => {
@@ -35,6 +39,13 @@ export function ShareDialog({ note, vault, relayUrl, onShared, onClose }: { note
         <div className="sharelink"><input readOnly value={link} onFocus={e => e.target.select()} /><button className="btn" onClick={() => { navigator.clipboard.writeText(link); setLinkCopied(true) }}>{linkCopied ? 'Copied' : 'Copy'}</button></div>
         <div className="row" style={{ gap: 8, marginTop: 8 }}><button className="btn" disabled={busy} onClick={publish}>{busy ? 'Updating…' : 'Update page with my latest edits'}</button><button className="btn" disabled={busy} onClick={stop}>Stop sharing</button></div></>}
       {err && <p className="err">{err}</p>}</div>
+    <div className="guide open" style={{ marginBottom: 6 }}><b>Edit together (live)</b>
+      {!ok ? <p className="muted small">Lets other people edit this note with you at the same time. Needs your ONYX relay: set it up in Settings, Outside AI.</p> : !note.collab ? <>
+        <p className="muted small">Everyone with the invite link can read and edit this note, and sees changes within a couple of seconds. Each person needs ONYX (web or app). Text, equations, simulations and circuits sync; images, files, sketches and maps stay on your own copy.</p>
+        <button className="btn primary" disabled={busy} onClick={goLive}>{busy ? 'Starting…' : 'Start live editing'}</button></> : <>
+        <div className="sharelink"><input readOnly value={inviteLink(note.collab)} onFocus={e => e.target.select()} /><button className="btn" onClick={() => { navigator.clipboard.writeText(inviteLink(note.collab!)); setInv(true) }}>{inv ? 'Copied' : 'Copy invite'}</button></div>
+        <p className="muted small">Anyone with this link can edit, so only send it to people you trust.</p>
+        <button className="btn" disabled={busy} onClick={stopLive}>Stop live editing</button></>}</div>
     {opts.map(o => <button key={o.t} className="choice row" onClick={o.go}><span className="ic">{o.icon}</span><span><b>{o.t}</b><small>{o.d}</small></span></button>)}</Modal>
 }
 

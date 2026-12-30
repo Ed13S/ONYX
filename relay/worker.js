@@ -33,6 +33,30 @@ export class Inbox {
     if (p === '/sdel') { await this.st.delete('s:' + b.id); return Response.json({ ok: true }) }
     if (p === '/gget') return Response.json({ v: (await this.st.get('g:rt')) || null })
     if (p === '/gput') { await this.st.put('g:rt', b.v); return Response.json({ ok: true }) }
+    if (p === '/cnew') {
+      const meta = { token: b.token, title: b.title, order: [], rev: 0, tomb: {}, seen: {} }
+      for (const blk of b.blocks) { meta.rev++; await this.st.put(`cb:${b.doc}:${blk.id}`, { ...blk, r: meta.rev }); meta.order.push(blk.id) }
+      meta.titleRev = ++meta.rev
+      await this.st.put('cm:' + b.doc, meta); return Response.json({ ok: true })
+    }
+    if (p === '/csync') {
+      const mk = 'cm:' + b.doc, meta = await this.st.get(mk)
+      if (!meta || meta.token !== b.token) return Response.json({ error: 'denied' })
+      if (b.remove) { const all = await this.st.list({ prefix: `cb:${b.doc}:` }); await this.st.delete([...all.keys(), mk]); return Response.json({ ok: true }) }
+      const now = Date.now(); meta.seen[b.client] = now; for (const k in meta.seen) if (now - meta.seen[k] > 60000) delete meta.seen[k]
+      for (const blk of (b.upserts || []).slice(0, 400)) {
+        if (!blk || typeof blk.id !== 'string' || JSON.stringify(blk).length > 100000) continue
+        meta.rev++; await this.st.put(`cb:${b.doc}:${blk.id}`, { ...blk, r: meta.rev })
+      }
+      for (const id of (b.deletes || []).slice(0, 400)) { await this.st.delete(`cb:${b.doc}:${id}`); meta.tomb[id] = ++meta.rev }
+      const tk = Object.keys(meta.tomb); if (tk.length > 500) tk.sort((x, y) => meta.tomb[x] - meta.tomb[y]).slice(0, tk.length - 500).forEach(k => delete meta.tomb[k])
+      if (Array.isArray(b.order)) meta.order = b.order.filter(x => typeof x === 'string').slice(0, 2000)
+      if (typeof b.title === 'string' && b.title.slice(0, 200) !== meta.title) { meta.title = b.title.slice(0, 200); meta.titleRev = ++meta.rev }
+      await this.st.put(mk, meta)
+      const since = +b.since || 0, all = await this.st.list({ prefix: `cb:${b.doc}:` })
+      return Response.json({ rev: meta.rev, title: meta.title, titleRev: meta.titleRev || 0, order: meta.order, changed: [...all.values()].filter(x => x.r > since), deleted: Object.keys(meta.tomb).filter(k => meta.tomb[k] > since),
+        peers: Object.keys(meta.seen).filter(k => k !== b.client && now - meta.seen[k] < 12000).length })
+    }
     if (p === '/del') { await this.st.delete(b.ids || []); return Response.json({ ok: true }) }
     const m = await this.st.list({ prefix: 'n:', limit: 30 }); return Response.json({ items: [...m].map(([id, v]) => ({ id, ...v })) })
   }
@@ -145,6 +169,19 @@ export default {
       const { item } = await boxCall(env, '/sget', { id: parts[1].replace(/[^a-z0-9]/gi, '') })
       if (!item) return new Response('This page is no longer shared.', { status: 404, headers: { 'content-type': 'text/plain' } })
       return new Response(page(item.title, item.markdown, new Date(item.updated).toISOString().slice(0, 10)), { headers: { 'content-type': 'text/html;charset=utf-8', 'cache-control': 'no-cache' } })
+    }
+    if (parts[0] === 'collab' && parts[1] && req.method === 'POST') {
+      if (!env.INBOX) return json({ error: 'Storage is not attached to this Worker.' }, 500)
+      const rnd = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('')
+      const b = await req.json().catch(() => null); if (!b) return json({ error: 'bad json' }, 400)
+      if (parts[1] === 'new') {
+        if (!env.ONYX_SECRET || parts[2] !== env.ONYX_SECRET) return json({ error: 'not found' }, 404)
+        const doc = rnd(14), token = rnd(20)
+        await boxCall(env, '/cnew', { doc, token, title: String(b.title || 'Note').slice(0, 200), blocks: (b.blocks || []).filter(x => x && typeof x.id === 'string' && JSON.stringify(x).length < 100000).slice(0, 1000) })
+        return json({ doc, token })
+      }
+      const r = await boxCall(env, '/csync', { ...b, doc: parts[1].replace(/[^a-z0-9]/gi, ''), client: String(b.client || '').slice(0, 20) })
+      return json(r, r.error ? 403 : 200)
     }
     if (!env.ONYX_SECRET || env.ONYX_SECRET.length < 12) return json({ error: 'Set ONYX_SECRET (12+ characters) in the Worker variables.' }, 500)
     if (parts[1] !== env.ONYX_SECRET) return json({ error: 'Not found' }, 404)

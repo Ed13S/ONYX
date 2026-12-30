@@ -262,3 +262,5 @@ pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150p
 .wire,.wire-empty{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
 .wire-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}.wire-bar button{display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border-radius:7px;font-size:12.5px}
 .wire-frame{width:100%;border:0;display:block;background:#fff}.wire-empty{padding:14px}.wire-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+
+.pill.live{background:rgba(80,200,120,.18);color:#6fdc9a;border-color:transparent;cursor:default}

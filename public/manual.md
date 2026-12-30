@@ -83,3 +83,6 @@ The Mac app isn't signed by Apple. After installing, run this once in Terminal: 
 
 ## WireFrame circuits in notes
 Type `/wireframe` (WireFrame circuit). Drop in a `.wire` file, upload one, or (web version only) pick one of the projects saved in your browser. The circuit shows live in the note. **Edit** opens the full WireFrame editor, and **Save** puts your changes back in the note. **Download** gives you the `.wire` file again. Google-saved WireFrame projects can't be read by ONYX directly: download the .wire from WireFrame first, then upload it here.
+
+## Edit a note together (live)
+Share, "Start live editing", then send the invite link. Everyone who opens it gets the note and can edit at the same time. Changes appear within a couple of seconds, and the header shows "Live". Text, equations, simulations and circuits are shared. Images, files, sketches and maps stay on each person's own copy. "Stop live editing" ends it. Needs your relay (and a fresh deploy of it).

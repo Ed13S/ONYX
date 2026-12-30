@@ -15,6 +15,7 @@ import { ENV_CLIENT_ID, SettingsModal } from './Settings'
 import { SetupWizard } from './Setup'
 import { HistoryDialog } from './History'
 import { PhotoNotes } from './PhotoNotes'
+import { parseInvite, seedJoined, syncOnce } from './collab'
 import { readImages } from './vision'
 import { WritingFixDialog } from './WritingFix'
 import { snapshot, versionsOf } from './versions'
@@ -486,7 +487,7 @@ export default function App() {
       if (r.conflicts.length) setConflicts(r.conflicts)
       takeInbox(r.inbox)
       setStatus('Synced')
-    } catch { setStatus(navigator.onLine ? 'Sync error' : 'Offline') } finally { syncing.current = false }
+    } catch { setStatus(navigator.onLine ? 'Sync error' : 'Offline') } finally { collabBusy.current = false }
   }, [])
   // an expired Google token reconnects on your next click (browsers only allow the popup after a click)
   const statusRef = useRef(status); statusRef.current = status
@@ -532,6 +533,36 @@ export default function App() {
   }, [])
 
   const [photo, setPhoto] = useState<null | 'new' | 'insert'>(null)
+  // ---- live shared notes: everyone with the invite link edits the same note
+  const [peers, setPeers] = useState(0), lastKey = useRef(0), collabBusy = useRef(false)
+  useEffect(() => { const k = () => { lastKey.current = Date.now() }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true) }, [])
+  const collabTick = useCallback(async (onlyActive: boolean) => {
+    if (collabBusy.current || document.hidden) return; collabBusy.current = true
+    try {
+      for (const n of vaultRef.current.notes) {
+        if (!n.collab || (onlyActive && n.id !== activeIdRef.current)) continue
+        const busy = (id: string) => Date.now() - lastKey.current < 1800 && !!document.activeElement?.closest(`[data-block="${id}"]`)
+        try {
+          const r = await syncOnce(n, n.collab, busy)
+          if (r) {
+            const cur = vaultRef.current.notes.find(x => x.id === n.id)
+            const changed = r.title !== undefined || JSON.stringify(r.blocks) !== JSON.stringify(cur?.blocks)
+            if (changed || r.info.rev !== n.collab.rev) patchNote(n.id, () => ({ blocks: r.blocks, collab: r.info, ...(r.title !== undefined ? { title: r.title } : {}) }), changed)
+            if (n.id === activeIdRef.current) setPeers(r.peers)
+          }
+        } catch (e) { if (/stopped/.test((e as Error).message)) { patchNote(n.id, () => ({ collab: undefined }), false); notify((e as Error).message) } }
+      }
+    } finally { collabBusy.current = false }
+  }, [])
+  useEffect(() => { const a = setInterval(() => collabTick(true), 2500), b = setInterval(() => collabTick(false), 20000); return () => { clearInterval(a); clearInterval(b) } }, [])
+  useEffect(() => { setPeers(0) }, [activeId])
+  // opening an invite link (…/#join=…) adds the shared note to this device
+  useEffect(() => {
+    const inv = parseInvite(location.hash); if (!inv) return; history.replaceState(null, '', location.pathname + location.search)
+    const have = vaultRef.current.notes.find(n => n.collab?.doc === inv.doc); if (have) { setTimeout(() => open(have.id), 400); return }
+    const n: Note = { id: uid('n'), title: 'Shared note', parentId: null, blocks: [block('p')], tags: [], createdAt: Date.now(), updatedAt: Date.now(), cards: [], collab: inv }
+    seedJoined(n); setVault(v => ({ ...v, notes: [...v.notes, n] })); setTimeout(() => { open(n.id); collabTick(false) }, 400); notify('Joining the shared note…')
+  }, [])
   // a setup link (…/#relay=<address>) fills in the relay on a new device
   useEffect(() => {
     const m = location.hash.match(/^#relay=(.+)$/); if (!m) return
@@ -655,6 +686,7 @@ export default function App() {
         <div className="crumbs">{inMap ? <span><button onClick={() => setView('note')}>{note.title || 'Untitled'}</button><ChevronRight size={12} /><button>{map!.title}</button></span> : crumbs.map((c, i) => <span key={c.id}>{i > 0 && <ChevronRight size={12} />}<button onClick={() => open(c.id)}>{c.title || 'Untitled'}</button></span>)}</div>
         <div className="viewtabs"><button className={!inMap ? 'on' : ''} onClick={() => setView('note')}><FileText size={14} /> <span>Note</span></button><button className={inMap ? 'on' : ''} onClick={() => inMap ? undefined : showMap()}><Network size={14} /> <span>Map</span></button></div>
         <div className="spacer" />
+        {note.collab && <span className="pill live" title="Anyone with the invite link can edit this note">Live{peers > 0 ? ` · ${peers} other${peers > 1 ? 's' : ''}` : ''}</span>}
         <button className="pill" onClick={() => settings.syncMode === 'drive' ? runSync(true) : setModal('settings')} title={settings.syncMode === 'drive' ? 'Click to sync now' : 'Saved on this device'}>
           {status === 'Syncing' ? <Loader2 size={13} className="spin" /> : online ? <Cloud size={13} /> : <CloudOff size={13} />}{!narrow && <> {settings.syncMode === 'drive' ? status : 'Saved on device'}</>}
         </button>
@@ -736,7 +768,7 @@ export default function App() {
         onResetPeriod={() => setSettings(s => ({ ...s, usagePeriod: { input: 0, output: 0, requests: 0, cost: 0 } }))} />}
       {styleId && vault.notes.find(n => n.id === styleId) && <StyleDialog note={vault.notes.find(n => n.id === styleId)!} onChange={p => patchNote(styleId, () => p, false)} onClose={() => setStyleId(null)} />}
       {modal === 'outline' && <Outline notes={vault.notes} maps={vault.maps} onOpen={open} onExport={exportOnyx} onClose={() => setModal(null)} />}
-      {modal === 'share' && <ShareDialog note={note} vault={vault} relayUrl={settings.relayUrl} onShared={id => patchNote(note.id, () => ({ shareId: id }), false)} onClose={() => setModal(null)} />}
+      {modal === 'share' && <ShareDialog note={note} vault={vault} relayUrl={settings.relayUrl} onCollab={c => patchNote(note.id, () => ({ collab: c }), false)} onShared={id => patchNote(note.id, () => ({ shareId: id }), false)} onClose={() => setModal(null)} />}
       {modal === 'history' && <HistoryDialog note={note} onClose={() => setModal(null)} onRestore={(title, blocks) => { snapshot(note, true); patchNote(note.id, () => ({ title, blocks })); notify('Restored an earlier version. The version you replaced is in History too.') }} />}
       {modal === 'writefix' && <WritingFixDialog blocks={note.blocks} blockId={fixBlock} ask={askAI} onClose={() => setModal(null)} onApply={map => { snapshot(note, true); patchNote(note.id, n => ({ blocks: n.blocks.map(b => ({ ...b, ...(map.has(b.id + 'text') ? { text: map.get(b.id + 'text')! } : {}), ...(map.has(b.id + 'body') ? { body: map.get(b.id + 'body')! } : {}) })) })); notify(`Applied ${map.size} ${map.size === 1 ? 'change' : 'changes'}.`, { label: 'History', run: () => setModal('history') }) }} />}
       {modal === 'help' && <HelpDialog onClose={() => setModal(null)} onManual={() => setModal('manual')} />}

@@ -32,6 +32,7 @@ export interface Note {
   color?: string
   order?: number         // position among its siblings
   folder?: boolean       // a folder: just a container for other notes
+  collab?: { base: string; doc: string; token: string; rev: number; titleRev?: number }  // live shared editing
   shareId?: string       // id of its public read-only page on the relay
 }
 
