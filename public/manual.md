@@ -80,3 +80,6 @@ The Mac app isn't signed by Apple. After installing, run this once in Terminal: 
 - **Make several at once:** palette, "AI simulation or animation". Choose how many (1 to 5). The AI plans a different idea for each, builds it, checks its own work, and puts each under the heading it belongs to.
 - **Circuits** are drawn by a built-in helper, so parts sit on the wire and charge flows through them.
 - **Any AI website:** the ONYX skill (Settings, Outside AI) tells the AI to write simulations in place inside its notes. Paste the result anywhere in ONYX and each simulation lands where the AI meant it.
+
+## WireFrame circuits in notes
+Type `/wireframe` (WireFrame circuit). Drop in a `.wire` file, upload one, or (web version only) pick one of the projects saved in your browser. The circuit shows live in the note. **Edit** opens the full WireFrame editor, and **Save** puts your changes back in the note. **Download** gives you the `.wire` file again. Google-saved WireFrame projects can't be read by ONYX directly: download the .wire from WireFrame first, then upload it here.

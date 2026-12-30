@@ -99,6 +99,7 @@ export function blocksToText(blocks: Block[]): string {
       case 'sim': return `[Interactive simulation: ${simTitle(b.text)}]`
       case 'file': return b.file ? `[${b.file.name}](attachments/${b.file.name})` : ''
       case 'map': case 'ink': return ''
+      case 'wire': return '[WireFrame circuit]'
       default: return b.text
     }
   }).filter(Boolean).join('\n\n')

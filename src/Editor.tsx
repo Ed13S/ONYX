@@ -1,5 +1,6 @@
 import { Sim } from './Sim'
 import { Ink } from './Ink'
+import { CircuitBlock } from './Circuit'
 import { blocksToText } from './store'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
@@ -49,6 +50,7 @@ const TYPES: { type: Kind; label: string; hint: string; icon: ReactNode; kw: str
   { type: 'file', label: 'File', hint: 'Attach any file', icon: <FileUp size={16} />, kw: 'file attachment image pdf upload' },
   { type: 'map', label: 'Mind map', hint: 'Insert or create a map', icon: <Network size={16} />, kw: 'mind map diagram' },
   { type: 'ink', label: 'Sketch or handwriting', hint: 'Draw with Apple Pencil or mouse; turn writing into text', icon: <PenLine size={16} />, kw: 'sketch draw drawing handwriting handwrite pencil pen ink write scribble' },
+  { type: 'wire', label: 'WireFrame circuit', hint: 'Add a .wire circuit, view and edit it here', icon: <Network size={16} />, kw: 'wire wireframe circuit schematic electronics diagram .wire' },
   { type: 'photo', label: 'Photo to text', hint: 'Read a photo of handwriting, a book or a board', icon: <Camera size={16} />, kw: 'photo picture handwriting scan book ocr camera read' },
   { type: 'aisim', label: 'AI simulation', hint: 'Interactive animation you can play with', icon: <Play size={16} />, kw: 'ai simulation animation interactive simulate animate demo' },
   { type: 'aidiagram', label: 'AI diagram', hint: 'Draw one with AI', icon: <Sparkles size={16} />, kw: 'ai diagram draw flowchart picture illustration' },
@@ -137,7 +139,7 @@ export function Editor(p: Props) {
     if (type === 'inline') { openInlineMath(id); return }
     if (type === 'file') { fileTarget.current = id; if (fileInput.current) fileInput.current.accept = ''; fileInput.current?.click(); return }
     const extra: Partial<Block> = type === 'equation' ? { latex: b.latex || '' } : type === 'toggle' ? { body: b.body || '', open: true } : {}
-    const text = ['equation', 'link', 'map', 'ink'].includes(type) ? '' : b.text
+    const text = ['equation', 'link', 'map', 'ink', 'wire'].includes(type) ? '' : b.text
     patch(id, { type, text, ...extra }); setFocus({ id, pos: 'end' })
   }
   const openInlineMath = (id: string) => {
@@ -332,6 +334,7 @@ export function Editor(p: Props) {
               <NotePicker notes={notes} exclude={note.id} placeholder="Search or type a new note name…"
                 onPick={n => patch(b.id, { ref: n.id, text: n.title })} onCreate={t => setPlacing({ id: b.id, title: t })} /></div>)}
           {b.type === 'file' && b.file && <FilePreview b={b} onRemove={() => { delFile(b.file!.id); remove(b.id) }} />}
+          {b.type === 'wire' && <CircuitBlock data={b.data} onData={d => patch(b.id, { data: d })} onRemove={() => remove(b.id)} />}
           {b.type === 'ink' && <Ink data={b.data} onData={d => patch(b.id, { data: d })} onRemove={() => remove(b.id)} onToText={async (png, rm) => {
             const md = await p.onReadInk(png), nb = textToBlocks(md), bl = blocksRef.current, i = idx(b.id)
             set([...bl.slice(0, i + 1), ...nb, ...bl.slice(i + 1)].filter(x => !(rm && x.id === b.id)))

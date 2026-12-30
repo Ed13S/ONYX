@@ -258,3 +258,7 @@ pre.code{white-space:pre-wrap;word-break:break-all;overflow:auto;max-height:150p
 .ink-c{display:block;width:100%;background:repeating-linear-gradient(transparent 0 35px,rgba(128,128,160,.14) 35px 36px);cursor:crosshair}
 .ink-foot{display:flex;gap:10px;align-items:center;padding:4px 8px}.ink-foot button{font-size:12px;color:var(--muted)}
 .pn-thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.pn-t{position:relative;width:84px;height:110px;border-radius:8px;overflow:hidden;border:1px solid var(--line)}.pn-t img{width:100%;height:100%;object-fit:cover}.pn-t span{position:absolute;left:4px;bottom:4px;background:#000a;color:#fff;font-size:11px;padding:0 5px;border-radius:5px}.pn-t button{position:absolute;right:3px;top:3px;background:#000a;color:#fff;border-radius:50%;width:18px;height:18px;display:grid;place-items:center;padding:0}
+/* WireFrame circuit block */
+.wire,.wire-empty{border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg)}
+.wire-bar{display:flex;gap:6px;align-items:center;padding:6px 8px;border-bottom:1px solid var(--line)}.wire-bar button{display:inline-flex;gap:4px;align-items:center;padding:4px 7px;border-radius:7px;font-size:12.5px}
+.wire-frame{width:100%;border:0;display:block;background:#fff}.wire-empty{padding:14px}.wire-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}

@@ -1,4 +1,4 @@
-export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'todo' | 'callout' | 'equation' | 'toggle' | 'link' | 'file' | 'map' | 'sim' | 'ink'
+export type BlockType = 'p' | 'h1' | 'h2' | 'h3' | 'bullet' | 'todo' | 'callout' | 'equation' | 'toggle' | 'link' | 'file' | 'map' | 'sim' | 'ink' | 'wire'
 
 export interface FileMeta { id: string; name: string; mime: string; size: number }
 
