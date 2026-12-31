@@ -224,7 +224,7 @@ export default function App() {
 
   // ---- maps (first-class, many per vault)
   const addMap = (m: MindMap, goto = true) => { setVault(v => ({ ...v, maps: [...v.maps, m] })); if (goto) openMapId(m.id); return m }
-  const setAllCollapsed = (shut: boolean) => setCollapsed(shut ? Object.fromEntries(vaultRef.current.notes.filter(n => vaultRef.current.notes.some(c => c.parentId === n.id)).map(n => [n.id, true])) : {})
+  const setAllCollapsed = (shut: boolean) => setCollapsed(shut ? {} : Object.fromEntries(vaultRef.current.notes.filter(n => vaultRef.current.notes.some(c => c.parentId === n.id)).map(n => [n.id, false])))
   const keepDraft = (id: string, withKids = false) => {
     const ids = new Set([id]); if (withKids) { let g = true; while (g) { g = false; for (const n of vaultRef.current.notes) if (n.parentId && ids.has(n.parentId) && !ids.has(n.id)) { ids.add(n.id); g = true } } }
     setVault(v => ({ ...v, notes: v.notes.map(n => ids.has(n.id) && n.aiDraft ? { ...n, aiDraft: false, tags: n.tags.filter(t => t !== 'ai-draft'), updatedAt: Date.now() } : n) }))
@@ -434,9 +434,10 @@ export default function App() {
   const importFiles = async (files: FileList) => {
     const added: Note[] = []
     for (const f of Array.from(files)) {
-      if (/\.onyx$/i.test(f.name)) { await importOnyx(await f.text()); continue }
-      if (!/\.(md|markdown|txt)$/i.test(f.name)) continue
-      const d = parseDraft({ id: f.name, name: f.name, text: await f.text() })
+      const text = await f.text()
+      if (parseOnyx(text)) { await importOnyx(text); continue }   // judged by what is inside, so .onyx.json or a renamed file still works
+      if (!/\.(md|markdown|txt)$/i.test(f.name) && !/^\s*(---|#|@@ONYX)/.test(text)) continue
+      const d = parseDraft({ id: f.name, name: f.name, text })
       added.push({ id: uid('n'), title: d.title, parentId: null, blocks: d.blocks, tags: d.tags, createdAt: Date.now(), updatedAt: Date.now(), cards: [] })
     }
     if (!added.length) return
@@ -535,7 +536,7 @@ export default function App() {
 
   const [photo, setPhoto] = useState<null | 'new' | 'insert'>(null)
   // ---- live shared notes: everyone with the invite link edits the same note
-  const [peers, setPeers] = useState(0), lastKey = useRef(0), collabBusy = useRef(false)
+  const [peers, setPeers] = useState(0), lastKey = useRef(0), collabBusy = useRef(false), warned = useRef(new Set<string>())
   useEffect(() => { const k = () => { lastKey.current = Date.now() }; addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true) }, [])
   const collabTick = useCallback(async (onlyActive: boolean) => {
     if (collabBusy.current || document.hidden) return; collabBusy.current = true
@@ -551,7 +552,11 @@ export default function App() {
             if (changed || r.info.rev !== n.collab.rev) patchNote(n.id, () => ({ blocks: r.blocks, collab: r.info, ...(r.title !== undefined ? { title: r.title } : {}) }), changed)
             if (n.id === activeIdRef.current) setPeers(r.peers)
           }
-        } catch (e) { if (/stopped/.test((e as Error).message)) { patchNote(n.id, () => ({ collab: undefined }), false); notify((e as Error).message) } }
+        } catch (e) {
+          const msg = (e as Error).message
+          if (/stopped/.test(msg)) { patchNote(n.id, () => ({ collab: undefined }), false); notify(msg) }
+          else if (!warned.current.has(n.id)) { warned.current.add(n.id); notify(`Can't reach the shared note “${n.title}”: ${msg.replace('Failed to fetch', 'check your internet connection')}`) }
+        }
       }
     } finally { collabBusy.current = false }
   }, [])
@@ -570,6 +575,10 @@ export default function App() {
     const u = normRelay(decodeURIComponent(m[1])); history.replaceState(null, '', location.pathname + location.search)
     if (validRelay(u)) { setSettings(s => ({ ...s, relayUrl: u })); notify('Relay set up on this device.') }
   }, [])
+  useEffect(() => {
+    const ids: string[] = []; for (let c = vaultRef.current.notes.find(n => n.id === activeId), k = 0; c?.parentId && k < 30; c = vaultRef.current.notes.find(n => n.id === c!.parentId), k++) ids.push(c.parentId)
+    if (ids.length) setCollapsed(c => ids.some(i => c[i] !== false) ? { ...c, ...Object.fromEntries(ids.map(i => [i, false])) } : c)
+  }, [activeId])
   const seenNotes = useRef<Map<string, Note> | null>(null)
   useEffect(() => {
     const t = setTimeout(() => {
@@ -632,7 +641,7 @@ export default function App() {
   const children = (pid: string | null) => vault.notes.filter(n => (n.parentId ?? null) === pid && (pid !== null || !n.parentId || !vault.notes.some(x => x.id === n.parentId))).sort(bySort)
   const mapIcon = (n: Note) => { const m = vault.maps.find(x => x.id === n.mapId) || vault.maps.find(x => x.noteId === n.id); const r = m && (m.nodes.find(x => x.id === 'root') || m.nodes[0]); return r?.icon }
   const TreeRow = ({ n, depth }: { n: Note; depth: number }) => {
-    const kids = vault.notes.filter(x => x.parentId === n.id).sort(bySort), shut = collapsed[n.id]
+    const kids = vault.notes.filter(x => x.parentId === n.id).sort(bySort), shut = collapsed[n.id] !== false
     const lp = useLongPress((x, y) => setCtx({ x, y, kind: 'note', id: n.id }))
     return <>
       <div className={'tree-item ' + (n.id === activeId && view === 'note' ? 'sel ' : '') + ''} style={{ paddingLeft: 8 + depth * 14, ...(n.color ? { boxShadow: `inset 3px 0 0 ${n.color}` } : {}) }} draggable {...lp}
@@ -643,7 +652,7 @@ export default function App() {
         onDrop={e => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.remove('over', 'over-before', 'over-after'); const d = dragRef.current; dragRef.current = null; if (d && d !== n.id) { if (posRef.current === 'in') reparent(d, n.id); else placeNear(d, n.id, posRef.current) } }}
         onClick={() => sel ? toggleSel(n.id) : open(n.id)} onContextMenu={e => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}>
         {sel && <input type="checkbox" className="selbox" checked={sel.includes(n.id)} onClick={e => e.stopPropagation()} onChange={() => toggleSel(n.id)} />}
-        <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: !c[n.id] })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
+        <button className={'chev ' + (kids.length ? '' : 'none')} onClick={e => { e.stopPropagation(); setCollapsed(c => ({ ...c, [n.id]: c[n.id] === false })) }}><ChevronRight size={13} style={{ transform: shut ? 'none' : 'rotate(90deg)' }} /></button>
         <NoteIcon n={n} icon={mapIcon(n)} /><span className="t">{n.title || 'Untitled'}</span>{n.aiDraft && <i className="draft">draft</i>}
         <button className="more" onClick={e => { e.stopPropagation(); setCtx({ x: e.clientX, y: e.clientY, kind: 'note', id: n.id }) }}><MoreHorizontal size={14} /></button>
       </div>
@@ -730,7 +739,7 @@ export default function App() {
               {!vault.maps.length && <div className="empty small">One map per subject. Tap + to start.</div>}
             </div>
             <div className="side-bot"><button onClick={() => importRef.current?.click()}><FolderInput size={14} /> Import (.md, .onyx)</button><button onClick={() => newNote(null)}><Plus size={14} /> New note</button></div>
-            <input ref={importRef} type="file" accept=".md,.markdown,.txt,.onyx" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
+            <input ref={importRef} type="file" multiple hidden onChange={e => { if (e.target.files) importFiles(e.target.files); e.target.value = '' }} />
           </aside>
         )}
         {sidebar && innerWidth >= 900 && <div className="resizer" title="Drag to resize, double-click to reset" onDoubleClick={() => { setSideW(264); try { localStorage.removeItem('onyx.sideW') } catch { /* ignore */ } }} onPointerDown={e => { e.preventDefault(); const x0 = e.clientX, w0 = sideW; let w = w0; const mv = (ev: PointerEvent) => { w = Math.min(560, Math.max(200, w0 + ev.clientX - x0)); setSideW(w) }; const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); try { localStorage.setItem('onyx.sideW', String(w)) } catch { /* ignore */ } }; addEventListener('pointermove', mv); addEventListener('pointerup', up) }} />}

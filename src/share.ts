@@ -28,7 +28,7 @@ export async function buildOnyx(all: { notes: Note[]; maps: MindMap[] }, title: 
 
 export function downloadOnyx(f: OnyxFile) {
   const name = (f.title || 'notes').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 60) || 'notes'
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(f)], { type: 'application/json' })); a.download = `${name}.onyx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(f)], { type: 'application/octet-stream' })); a.download = `${name}.onyx`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
 }
 
 export function parseOnyx(text: string): OnyxFile | null {

@@ -124,6 +124,7 @@ export function SettingsModal({ s, onChange, onClose, onSetup, onSync, status, o
 // ---- free direct connection: ONYX's MCP server drops notes into a folder that ONYX watches
 import { SKILL_TEXT } from './pack'
 import { SLASH_LIST } from './Editor'
+import { siteUrl } from './collab'
 import { testRelay, normRelay, validRelay, aiUrl, CLOUD_MODEL } from './relay'
 import { MCP_APPS, setupCommand, type McpApp } from './mcpSetup'
 import { allowInbox, inboxStatus, inboxSupported, pickInbox, unlinkInbox } from './inbox'
@@ -192,7 +193,7 @@ function RelayPanel({ s, onChange }: { s: Settings; onChange: (s: Settings) => v
       <li>Your address is <code>https://YOUR-WORKER.workers.dev/mcp/YOUR-SECRET</code>. Paste it here:
         <div className="row" style={{ gap: 8, marginTop: 6 }}><input style={{ flex: 1 }} placeholder="Paste your key, or the whole address" value={s.relayUrl || ''} onChange={e => { onChange({ ...s, relayUrl: normRelay(e.target.value) }); setMsg('') }} />
           <button className="btn" onClick={async () => setMsg(await testRelay(s.relayUrl || ''))}>Test</button>
-          <button className="btn" disabled={!validRelay(s.relayUrl || '')} title="Open this link on another device to set it up there in one tap" onClick={() => { navigator.clipboard.writeText(`${location.origin}${location.pathname}#relay=${encodeURIComponent(s.relayUrl || '')}`); setMsg('Setup link copied. Open it on your other device (send it to yourself in a private message). Keep it private: it contains your key.') }}>Copy setup link</button></div>
+          <button className="btn" disabled={!validRelay(s.relayUrl || '')} title="Open this link on another device to set it up there in one tap" onClick={() => { navigator.clipboard.writeText(`${siteUrl()}#relay=${encodeURIComponent(s.relayUrl || '')}`); setMsg('Setup link copied. Open it on your other device (send it to yourself in a private message). Keep it private: it contains your key.') }}>Copy setup link</button></div>
         {msg && <p className="muted small">{msg}</p>}</li>
       <li>Optional, <b>your own AI service</b>: the same Worker can answer ONYX’s AI requests using Cloudflare’s free built-in models (no key, no other company).
         <div style={{ marginTop: 6 }}><button className="btn" disabled={!validRelay(s.relayUrl || '')} onClick={() => {

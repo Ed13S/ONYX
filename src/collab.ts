@@ -15,10 +15,12 @@ const memoOf = (id: string): Memo => { let m = memos.get(id); if (!m) memos.set(
 
 const post = async (base: string, path: string, body: unknown) => {
   const r = await fetch(`${base}/collab/${path}`, { method: 'POST', body: JSON.stringify(body) })
-  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error === 'denied' ? 'This shared note was stopped or the link changed.' : j.error || 'Relay ' + r.status)
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error === 'denied' ? 'This shared note was stopped or the link changed.' : r.status === 404 && path.startsWith('new/') && j.error === 'not found' ? 'Your relay key is wrong, or the relay is out of date. In Cloudflare, redeploy the relay from GitHub, then try again.' : r.status === 404 || r.status === 405 ? 'Your relay is out of date. In Cloudflare, redeploy the relay from GitHub, then try again.' : j.error || 'Relay ' + r.status)
   return j
 }
-export const inviteLink = (c: CollabInfo) => `${location.origin}${location.pathname}#join=${b64(JSON.stringify({ b: c.base, d: c.doc, t: c.token }))}`
+/** Links must open the public website, never the desktop app's private address. */
+export const siteUrl = () => location.protocol === 'https:' ? location.origin + location.pathname : 'https://ed13s.github.io/ONYX/'
+export const inviteLink = (c: CollabInfo) => `${siteUrl()}#join=${b64(JSON.stringify({ b: c.base, d: c.doc, t: c.token }))}`
 export function parseInvite(hash: string): CollabInfo | null {
   const m = hash.match(/^#join=([A-Za-z0-9_-]+)$/); if (!m) return null
   try { const j = JSON.parse(unb64(m[1])); return /^https:\/\//.test(j.b) && j.d && j.t ? { base: j.b, doc: j.d, token: j.t, rev: 0 } : null } catch { return null }
