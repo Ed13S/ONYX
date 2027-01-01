@@ -2,14 +2,14 @@ import { useRef, useState } from 'react'
 import { Camera, ImagePlus, Loader2, X } from 'lucide-react'
 import type { Msg } from './ai'
 import { Modal } from './ui'
-import { readImages, shrink, type Img, type ReadMode } from './vision'
+import { readImages, shrink, type FigMode, type Img, type ReadMode } from './vision'
 
 const MODES: [ReadMode, string, string][] = [['handwriting', 'Handwritten', 'Exercise book, notebook, loose page'], ['page', 'Printed page', 'Textbook, worksheet'], ['board', 'Whiteboard', 'Board or poster']]
 
 export function PhotoNotes({ ask, onDone, onClose, insert }: {
   ask: (system: string, msgs: Msg[]) => Promise<{ text: string }>; onDone: (title: string, markdown: string) => void; onClose: () => void; insert?: boolean
 }) {
-  const [imgs, setImgs] = useState<{ url: string; img: Img }[]>([]), [mode, setMode] = useState<ReadMode>('handwriting'), [tidy, setTidy] = useState(true), [busy, setBusy] = useState(''), [err, setErr] = useState('')
+  const [imgs, setImgs] = useState<{ url: string; img: Img }[]>([]), [mode, setMode] = useState<ReadMode>('handwriting'), [tidy, setTidy] = useState(true), [fig, setFig] = useState<FigMode>('both'), [busy, setBusy] = useState(''), [err, setErr] = useState('')
   const cam = useRef<HTMLInputElement>(null), pick = useRef<HTMLInputElement>(null)
   const add = async (files: FileList | null) => {
     if (!files?.length) return; setBusy('Preparing photos…')
@@ -19,7 +19,7 @@ export function PhotoNotes({ ask, onDone, onClose, insert }: {
   const go = async () => {
     setErr(''); const list = imgs.map(i => i.img), parts: string[] = []
     try {
-      for (let i = 0; i < list.length; i += 4) { setBusy(`Reading pages ${i + 1}–${Math.min(i + 4, list.length)} of ${list.length}…`); parts.push(await readImages(ask, list.slice(i, i + 4), mode, tidy)) }
+      for (let i = 0; i < list.length; i += 4) { setBusy(`Reading pages ${i + 1}–${Math.min(i + 4, list.length)} of ${list.length}…`); parts.push(await readImages(ask, list.slice(i, i + 4), mode, tidy, fig)) }
       const md = parts.join('\n\n'), h = md.match(/^#\s+(.+)$/m)
       onDone(h ? h[1].trim() : 'Photo notes ' + new Date().toLocaleDateString(), h ? md.replace(/^#\s+.+\n+/, '') : md); onClose()
     } catch (e) { setErr((e as Error).message.replace('NO_PROVIDER', 'Add an AI provider in Settings first (Gemini’s free key reads handwriting well).')); setBusy('') }
@@ -31,6 +31,7 @@ export function PhotoNotes({ ask, onDone, onClose, insert }: {
     <div className="row" style={{ gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
       <button className="btn" onClick={() => cam.current?.click()}><Camera size={15} /> Take photo</button>
       <button className="btn" onClick={() => pick.current?.click()}><ImagePlus size={15} /> Choose photos</button>
+      <select value={fig} onChange={e => setFig(e.target.value as FigMode)} title="Diagrams and figures"><option value="both">Diagrams: picture + redraw</option><option value="crop">Diagrams: cropped picture</option><option value="redraw">Diagrams: redraw clean</option><option value="none">Diagrams: skip</option></select>
       <label className="check" style={{ marginLeft: 'auto' }}><input type="checkbox" checked={tidy} onChange={e => setTidy(e.target.checked)} /> Tidy into study notes</label></div>
     <input ref={cam} type="file" accept="image/*" capture="environment" hidden onChange={e => { add(e.target.files); e.target.value = '' }} />
     <input ref={pick} type="file" accept="image/*" multiple hidden onChange={e => { add(e.target.files); e.target.value = '' }} />

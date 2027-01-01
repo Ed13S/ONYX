@@ -97,3 +97,6 @@ In the Tutor panel, ask for things like "make a note on diodes", "add the power 
 - **Ask first:** it shows its plan and waits for **Do it**.
 - **Off:** it only answers.
 Deleting a note always asks first. New notes arrive as drafts you can keep or discard. Palette, "AI activity", lists everything the AI changed, with Undo and Redo for each. The AI can read your other notes to help (it looks before it acts).
+
+### Diagrams in photos
+When you turn photos into notes, ONYX finds diagrams and figures, crops them from your photo and can also redraw them as a clean drawing. Choose picture, redraw, both or skip in the Photos to notes window.

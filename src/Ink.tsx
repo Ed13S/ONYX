@@ -78,7 +78,7 @@ export function Ink({ data, onData, onRemove, onToText }: {
       <button className="txt" disabled={busy} onClick={() => convert(true)} title="Convert to text and delete the drawing">To text and remove</button>
       <button title="Remove this sketch block" onClick={onRemove}><Trash2 size={15} /></button>
     </div>
-    <canvas ref={ref} className="ink-c" style={{ aspectRatio: `${W} / ${h}`, touchAction: finger ? 'none' : 'pan-y' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+    <canvas ref={ref} className="ink-c" style={{ aspectRatio: `${W} / ${h}`, touchAction: 'none', WebkitTouchCallout: 'none', userSelect: 'none' }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
     <div className="ink-foot"><button onClick={() => save(strokes, h + 240)}><Plus size={13} /> More space</button>{err && <small className="bad">{err}</small>}</div>
   </div>
 }
